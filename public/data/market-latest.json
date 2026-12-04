@@ -1,190 +1,182 @@
 {
- "month": "2026-10",
- "asOf": "2026-11-06",
+ "month": "2026-11",
+ "asOf": "2026-12-04",
  "towns": [
   {
    "town": "Newton",
    "slug": "newton-ma",
-   "month": "2026-10",
-   "path": "/market/newton-ma/2026-10",
-   "summary": "53 homes sold in Newton in October 2026: 24 single-family homes, 25 condos and 4 multi-families. The median single-family home sold for $1,263,000, down 32% on September and down 31% against the twelve-month median of $1,830,000. 25% sold above their final asking price, and the median sold at 97.2% of it. A year earlier, in October 2025, 81 homes sold and the median single-family home went for $1,475,000.",
-   "closingsFrom": "2025-11-01",
-   "closingsTo": "2026-10-31",
+   "month": "2026-11",
+   "path": "/market/newton-ma/2026-11",
+   "summary": "65 homes sold in Newton in November 2026: 44 single-family homes, 19 condos and 2 multi-families — the most since August 2026. The median single-family home sold for $2,025,000, up 69% on October and up 9% against the twelve-month median of $1,850,000. 14% sold above their final asking price, and the median sold at 97.6% of it. A year earlier, in November 2025, 76 homes sold and the median single-family home went for $1,710,000.",
+   "closingsFrom": "2025-12-01",
+   "closingsTo": "2026-11-30",
    "types": [
     {
      "type": "SF",
      "label": "Single-family",
-     "median": 1830000,
-     "ratio": 0.9839,
+     "median": 1850000,
+     "ratio": 0.9786,
      "window": 3,
-     "monthsSupply": 3.1488
+     "monthsSupply": 2.5342
     },
     {
      "type": "CC",
      "label": "Condos",
-     "median": 1085000,
-     "ratio": 0.9733,
+     "median": 1060000,
+     "ratio": 0.9789,
      "window": 3,
-     "monthsSupply": 3.8113
+     "monthsSupply": 3.0482
     },
     {
      "type": "MF",
      "label": "Multi-family",
      "median": 1327500,
-     "ratio": 0.9575,
+     "ratio": 0.9305,
      "window": 3,
-     "monthsSupply": 4.8
+     "monthsSupply": 3.9
     }
    ]
   },
   {
    "town": "Needham",
    "slug": "needham-ma",
-   "month": "2026-10",
-   "path": "/market/needham-ma/2026-10",
-   "summary": "23 homes sold in Needham in October 2026: 16 single-family homes, 6 condos and 1 multi-family. The median single-family home sold for $1,683,000, up 7% on September and down 6% against the twelve-month median of $1,788,000. 31% sold above their final asking price, and the median sold at 99.0% of it. A year earlier, in October 2025, 23 homes sold and the median single-family home went for $1,400,000.",
-   "closingsFrom": "2025-11-01",
-   "closingsTo": "2026-10-31",
+   "month": "2026-11",
+   "path": "/market/needham-ma/2026-11",
+   "summary": "23 homes sold in Needham in November 2026: 18 single-family homes and 5 condos. The median single-family home sold for $1,758,000, up 6% on October and about the same against the twelve-month median of $1,775,000. 33% sold above their final asking price, and the median sold at 99.0% of it. A year earlier, in November 2025, 17 homes sold and the median single-family home went for $1,804,000.",
+   "closingsFrom": "2025-12-01",
+   "closingsTo": "2026-11-30",
    "types": [
     {
      "type": "SF",
      "label": "Single-family",
-     "median": 1787500,
-     "ratio": 0.9796,
+     "median": 1775000,
+     "ratio": 0.9861,
      "window": 3,
-     "monthsSupply": 2.352
+     "monthsSupply": 1.6126
     },
     {
      "type": "CC",
      "label": "Condos",
-     "median": 1123500,
-     "ratio": 0.9866,
+     "median": 1110000,
+     "ratio": 0.9893,
      "window": 3,
-     "monthsSupply": 2.3077
+     "monthsSupply": 1.7143
     }
    ]
   },
   {
    "town": "Wellesley",
    "slug": "wellesley-ma",
-   "month": "2026-10",
-   "path": "/market/wellesley-ma/2026-10",
-   "summary": "18 homes sold in Wellesley in October 2026: 16 single-family homes, 1 condo and 1 multi-family — the fewest since March 2026. The median single-family home sold for $2,104,000, down 32% on September and down 10% against the twelve-month median of $2,325,000. 38% sold above their final asking price, and the median sold at 97.9% of it. A year earlier, in October 2025, 25 homes sold and the median single-family home went for $2,548,000.",
-   "closingsFrom": "2025-11-01",
-   "closingsTo": "2026-10-31",
+   "month": "2026-11",
+   "path": "/market/wellesley-ma/2026-11",
+   "summary": "20 homes sold in Wellesley in November 2026: 19 single-family homes and 1 condo. The median single-family home sold for $1,995,000, down 5% on October and down 14% against the twelve-month median of $2,320,000. 37% sold above their final asking price, and the median sold at 100.0% of it. A year earlier, in November 2025, 24 homes sold and the median single-family home went for $1,805,000.",
+   "closingsFrom": "2025-12-01",
+   "closingsTo": "2026-11-30",
    "types": [
     {
      "type": "SF",
      "label": "Single-family",
-     "median": 2325000,
-     "ratio": 0.973,
+     "median": 2320000,
+     "ratio": 0.9817,
      "window": 3,
-     "monthsSupply": 2.008
+     "monthsSupply": 1.2857
     },
     {
      "type": "CC",
      "label": "Condos",
-     "median": 1262500,
-     "ratio": 0.9846,
-     "window": 3,
-     "monthsSupply": 2.16
-    },
-    {
-     "type": "MF",
-     "label": "Multi-family",
-     "median": 1900000,
-     "ratio": null,
-     "window": null,
-     "monthsSupply": 2.4
+     "median": 1171500,
+     "ratio": 0.997,
+     "window": 6,
+     "monthsSupply": 2.087
     }
    ]
   },
   {
    "town": "Waltham",
    "slug": "waltham-ma",
-   "month": "2026-10",
-   "path": "/market/waltham-ma/2026-10",
-   "summary": "38 homes sold in Waltham in October 2026: 22 single-family homes and 16 condos. The median single-family home sold for $850,000, about the same on September and down 2% against the twelve-month median of $870,000. 45% sold above their final asking price, and the median sold at 99.7% of it. A year earlier, in October 2025, 52 homes sold and the median single-family home went for $870,000.",
-   "closingsFrom": "2025-11-01",
-   "closingsTo": "2026-10-31",
+   "month": "2026-11",
+   "path": "/market/waltham-ma/2026-11",
+   "summary": "31 homes sold in Waltham in November 2026: 16 single-family homes, 13 condos and 2 multi-families. The median single-family home sold for $839,000, down 1% on October and down 1% against the twelve-month median of $850,000. 19% sold above their final asking price, and the median sold at 98.3% of it. A year earlier, in November 2025, 26 homes sold and the median single-family home went for $933,000.",
+   "closingsFrom": "2025-12-01",
+   "closingsTo": "2026-11-30",
    "types": [
     {
      "type": "SF",
      "label": "Single-family",
-     "median": 870000,
-     "ratio": 0.9968,
+     "median": 850000,
+     "ratio": 0.9886,
      "window": 3,
-     "monthsSupply": 2.8571
+     "monthsSupply": 2.2618
     },
     {
      "type": "CC",
      "label": "Condos",
-     "median": 660000,
-     "ratio": 0.9894,
+     "median": 672000,
+     "ratio": 0.9919,
      "window": 3,
-     "monthsSupply": 3.6078
+     "monthsSupply": 3.8961
     },
     {
      "type": "MF",
      "label": "Multi-family",
      "median": 1120000,
-     "ratio": 1.0001,
+     "ratio": 0.9965,
      "window": 6,
-     "monthsSupply": 7.2727
+     "monthsSupply": 5.4857
     }
    ]
   },
   {
    "town": "Brookline",
    "slug": "brookline-ma",
-   "month": "2026-10",
-   "path": "/market/brookline-ma/2026-10",
-   "summary": "36 homes sold in Brookline in October 2026: 8 single-family homes, 27 condos and 1 multi-family. The median condo sold for $1,190,000, up 18% on September and up 14% against the twelve-month median of $1,045,000. 22% sold above their final asking price, and the median sold at 98.6% of it. A year earlier, in October 2025, 45 homes sold and the median condo went for $899,000.",
-   "closingsFrom": "2025-11-01",
-   "closingsTo": "2026-10-31",
+   "month": "2026-11",
+   "path": "/market/brookline-ma/2026-11",
+   "summary": "39 homes sold in Brookline in November 2026: 12 single-family homes, 25 condos and 2 multi-families — the most since August 2026. The median condo sold for $1,000,000, down 16% on October and down 3% against the twelve-month median of $1,032,000. 24% sold above their final asking price, and the median sold at 99.0% of it. A year earlier, in November 2025, 33 homes sold and the median condo went for $1,050,000.",
+   "closingsFrom": "2025-12-01",
+   "closingsTo": "2026-11-30",
    "types": [
     {
      "type": "SF",
      "label": "Single-family",
-     "median": 2600000,
-     "ratio": 0.9659,
+     "median": 2650000,
+     "ratio": 0.9542,
      "window": 3,
-     "monthsSupply": 4.8
+     "monthsSupply": 3.5
     },
     {
      "type": "CC",
      "label": "Condos",
-     "median": 1045000,
-     "ratio": 0.9807,
+     "median": 1032000,
+     "ratio": 0.9818,
      "window": 3,
-     "monthsSupply": 3.8238
+     "monthsSupply": 2.7979
     },
     {
      "type": "MF",
      "label": "Multi-family",
-     "median": 2200000,
-     "ratio": 0.9733,
+     "median": 2225000,
+     "ratio": 0.9554,
      "window": 12,
-     "monthsSupply": 10.5882
+     "monthsSupply": 7.3333
     }
    ]
   },
   {
    "town": "Weston",
    "slug": "weston-ma",
-   "month": "2026-10",
-   "path": "/market/weston-ma/2026-10",
-   "summary": "8 homes sold in Weston in October 2026: 7 single-family homes and 1 condo — the fewest since April 2026. The median single-family home sold for $2,180,000, up 25% on September and down 12% against the twelve-month median of $2,480,000. 43% sold above their final asking price, and the median sold at 98.1% of it. A year earlier, in October 2025, 14 homes sold and the median single-family home went for $2,725,000.",
-   "closingsFrom": "2025-11-01",
-   "closingsTo": "2026-10-31",
+   "month": "2026-11",
+   "path": "/market/weston-ma/2026-11",
+   "summary": "9 homes sold in Weston in November 2026, all of them single-family homes. The median single-family home sold for $1,575,000, down 28% on October and down 37% against the twelve-month median of $2,500,000. 22% sold above their final asking price, and the median sold at 94.1% of it. A year earlier, in November 2025, 12 homes sold and the median single-family home went for $1,758,000.",
+   "closingsFrom": "2025-12-01",
+   "closingsTo": "2026-11-30",
    "types": [
     {
      "type": "SF",
      "label": "Single-family",
-     "median": 2480000,
-     "ratio": 0.9624,
+     "median": 2499500,
+     "ratio": 0.9576,
      "window": 3,
-     "monthsSupply": 3.5478
+     "monthsSupply": 3.2143
     },
     {
      "type": "CC",
@@ -192,131 +184,131 @@
      "median": 1177500,
      "ratio": 0.9914,
      "window": 12,
-     "monthsSupply": 0.75
+     "monthsSupply": 1.5
     }
    ]
   },
   {
    "town": "Lexington",
    "slug": "lexington-ma",
-   "month": "2026-10",
-   "path": "/market/lexington-ma/2026-10",
-   "summary": "25 homes sold in Lexington in October 2026: 22 single-family homes and 3 condos. The median single-family home sold for $1,933,000, up 23% on September and up 8% against the twelve-month median of $1,788,000. 32% sold above their final asking price, and the median sold at 97.0% of it. A year earlier, in October 2025, 28 homes sold and the median single-family home went for $1,550,000.",
-   "closingsFrom": "2025-11-01",
-   "closingsTo": "2026-10-31",
+   "month": "2026-11",
+   "path": "/market/lexington-ma/2026-11",
+   "summary": "19 homes sold in Lexington in November 2026: 16 single-family homes and 3 condos. The median single-family home sold for $2,132,000, up 9% on October and up 22% against the twelve-month median of $1,753,000. 19% sold above their final asking price, and the median sold at 96.8% of it. A year earlier, in November 2025, 23 homes sold and the median single-family home went for $2,100,000.",
+   "closingsFrom": "2025-12-01",
+   "closingsTo": "2026-11-30",
    "types": [
     {
      "type": "SF",
      "label": "Single-family",
-     "median": 1787500,
-     "ratio": 0.9762,
+     "median": 1752500,
+     "ratio": 0.9722,
      "window": 3,
-     "monthsSupply": 2.7273
+     "monthsSupply": 2.0426
     },
     {
      "type": "CC",
      "label": "Condos",
-     "median": 1050000,
+     "median": 1025000,
      "ratio": 1,
-     "window": 3,
-     "monthsSupply": 6.1622
+     "window": 6,
+     "monthsSupply": 4.4211
     }
    ]
   },
   {
    "town": "Belmont",
    "slug": "belmont-ma",
-   "month": "2026-10",
-   "path": "/market/belmont-ma/2026-10",
-   "summary": "23 homes sold in Belmont in October 2026: 18 single-family homes, 3 condos and 2 multi-families — the most since July 2026. The median single-family home sold for $1,628,000, up 7% on September and up 2% against the twelve-month median of $1,600,000. 17% sold above their final asking price, and the median sold at 96.7% of it. A year earlier, in October 2025, 24 homes sold and the median single-family home went for $1,907,000.",
-   "closingsFrom": "2025-11-01",
-   "closingsTo": "2026-10-31",
+   "month": "2026-11",
+   "path": "/market/belmont-ma/2026-11",
+   "summary": "14 homes sold in Belmont in November 2026: 9 single-family homes, 3 condos and 2 multi-families — the fewest since April 2026. The median single-family home sold for $1,500,000, down 8% on October and down 6% against the twelve-month median of $1,600,000. 22% sold above their final asking price, and the median sold at 98.7% of it. A year earlier, in November 2025, 22 homes sold and the median single-family home went for $1,450,000.",
+   "closingsFrom": "2025-12-01",
+   "closingsTo": "2026-11-30",
    "types": [
     {
      "type": "SF",
      "label": "Single-family",
      "median": 1600000,
-     "ratio": 0.9805,
+     "ratio": 0.9731,
      "window": 3,
-     "monthsSupply": 2.2326
+     "monthsSupply": 1.1707
     },
     {
      "type": "CC",
      "label": "Condos",
-     "median": 885000,
-     "ratio": 0.9725,
-     "window": 3,
-     "monthsSupply": 4.32
+     "median": 832500,
+     "ratio": 1.0012,
+     "window": 6,
+     "monthsSupply": 3.5
     },
     {
      "type": "MF",
      "label": "Multi-family",
-     "median": 1338500,
+     "median": 1336000,
      "ratio": 1.0111,
      "window": 6,
-     "monthsSupply": 4.2857
+     "monthsSupply": 3
     }
    ]
   },
   {
    "town": "Winchester",
    "slug": "winchester-ma",
-   "month": "2026-10",
-   "path": "/market/winchester-ma/2026-10",
-   "summary": "20 homes sold in Winchester in October 2026: 16 single-family homes and 4 condos. The median single-family home sold for $1,775,000, down 12% on September and about the same against the twelve-month median of $1,775,000. 44% sold above their final asking price, and the median sold at 98.5% of it. A year earlier, in October 2025, 25 homes sold and the median single-family home went for $1,750,000.",
-   "closingsFrom": "2025-11-01",
-   "closingsTo": "2026-10-31",
+   "month": "2026-11",
+   "path": "/market/winchester-ma/2026-11",
+   "summary": "14 homes sold in Winchester in November 2026: 10 single-family homes, 3 condos and 1 multi-family. The median single-family home sold for $1,438,000, down 19% on October and down 18% against the twelve-month median of $1,750,000. 40% sold above their final asking price, and the median sold at 98.4% of it. A year earlier, in November 2025, 17 homes sold and the median single-family home went for $1,799,000.",
+   "closingsFrom": "2025-12-01",
+   "closingsTo": "2026-11-30",
    "types": [
     {
      "type": "SF",
      "label": "Single-family",
-     "median": 1775000,
-     "ratio": 0.9759,
+     "median": 1750000,
+     "ratio": 0.981,
      "window": 3,
-     "monthsSupply": 2.6816
+     "monthsSupply": 1.9227
     },
     {
      "type": "CC",
      "label": "Condos",
-     "median": 918000,
+     "median": 805000,
      "ratio": 1,
-     "window": 3,
-     "monthsSupply": 2.7857
+     "window": 6,
+     "monthsSupply": 1.8113
     },
     {
      "type": "MF",
      "label": "Multi-family",
      "median": 1245000,
-     "ratio": 0.9775,
+     "ratio": 0.9878,
      "window": 12,
-     "monthsSupply": 2.5714
+     "monthsSupply": 0
     }
    ]
   },
   {
    "town": "Concord",
    "slug": "concord-ma",
-   "month": "2026-10",
-   "path": "/market/concord-ma/2026-10",
-   "summary": "26 homes sold in Concord in October 2026: 17 single-family homes and 9 condos — the most since May 2026. The median single-family home sold for $1,350,000, down 13% on September and down 22% against the twelve-month median of $1,728,000. 47% sold above their final asking price, and the median sold at 100.0% of it. A year earlier, in October 2025, 12 homes sold and the median single-family home went for $1,625,000.",
-   "closingsFrom": "2025-11-01",
-   "closingsTo": "2026-10-31",
+   "month": "2026-11",
+   "path": "/market/concord-ma/2026-11",
+   "summary": "12 homes sold in Concord in November 2026: 11 single-family homes and 1 condo — the fewest since February 2026. The median single-family home sold for $1,395,000, up 3% on October and down 18% against the twelve-month median of $1,711,000. 18% sold above their final asking price, and the median sold at 97.7% of it. A year earlier, in November 2025, 10 homes sold and the median single-family home went for $1,775,000.",
+   "closingsFrom": "2025-12-01",
+   "closingsTo": "2026-11-30",
    "types": [
     {
      "type": "SF",
      "label": "Single-family",
-     "median": 1727500,
-     "ratio": 0.9894,
+     "median": 1710936,
+     "ratio": 0.9883,
      "window": 3,
-     "monthsSupply": 3.5556
+     "monthsSupply": 3.0732
     },
     {
      "type": "CC",
      "label": "Condos",
-     "median": 820000,
-     "ratio": 0.9881,
+     "median": 817500,
+     "ratio": 0.9984,
      "window": 3,
-     "monthsSupply": 2.3415
+     "monthsSupply": 3.4286
     },
     {
      "type": "MF",
@@ -324,131 +316,131 @@
      "median": 999000,
      "ratio": null,
      "window": null,
-     "monthsSupply": 4.8
+     "monthsSupply": 2.4
     }
    ]
   },
   {
    "town": "Cambridge",
    "slug": "cambridge-ma",
-   "month": "2026-10",
-   "path": "/market/cambridge-ma/2026-10",
-   "summary": "68 homes sold in Cambridge in October 2026: 7 single-family homes, 50 condos and 11 multi-families. The median condo sold for $931,000, up 30% on September and down 2% against the twelve-month median of $951,000. 30% sold above their final asking price, and the median sold at 100.0% of it. A year earlier, in October 2025, 69 homes sold and the median condo went for $913,000.",
-   "closingsFrom": "2025-11-01",
-   "closingsTo": "2026-10-31",
+   "month": "2026-11",
+   "path": "/market/cambridge-ma/2026-11",
+   "summary": "40 homes sold in Cambridge in November 2026: 6 single-family homes, 28 condos and 6 multi-families. The median condo sold for $915,000, up 2% on October and down 4% against the twelve-month median of $949,000. 43% sold above their final asking price, and the median sold at 99.7% of it. A year earlier, in November 2025, 55 homes sold and the median condo went for $1,040,000.",
+   "closingsFrom": "2025-12-01",
+   "closingsTo": "2026-11-30",
    "types": [
     {
      "type": "SF",
      "label": "Single-family",
-     "median": 2442500,
-     "ratio": 0.9843,
+     "median": 2399500,
+     "ratio": 1.0042,
      "window": 3,
-     "monthsSupply": 2.9492
+     "monthsSupply": 2.4828
     },
     {
      "type": "CC",
      "label": "Condos",
-     "median": 951250,
+     "median": 949000,
      "ratio": 1,
      "window": 3,
-     "monthsSupply": 3.6753
+     "monthsSupply": 2.9774
     },
     {
      "type": "MF",
      "label": "Multi-family",
-     "median": 2150000,
-     "ratio": 0.9682,
+     "median": 2165000,
+     "ratio": 0.9865,
      "window": 3,
-     "monthsSupply": 4.5517
+     "monthsSupply": 3.4884
     }
    ]
   },
   {
    "town": "Somerville",
    "slug": "somerville-ma",
-   "month": "2026-10",
-   "path": "/market/somerville-ma/2026-10",
-   "summary": "38 homes sold in Somerville in October 2026: 2 single-family homes, 22 condos and 14 multi-families — the fewest since March 2026. The median condo sold for $870,000, up 14% on September and up 2% against the twelve-month median of $850,000. 23% sold above their final asking price, and the median sold at 99.0% of it. A year earlier, in October 2025, 48 homes sold and the median condo went for $949,000.",
-   "closingsFrom": "2025-11-01",
-   "closingsTo": "2026-10-31",
+   "month": "2026-11",
+   "path": "/market/somerville-ma/2026-11",
+   "summary": "43 homes sold in Somerville in November 2026: 7 single-family homes, 23 condos and 13 multi-families. The median condo sold for $999,000, up 13% on October and up 16% against the twelve-month median of $860,000. 22% sold above their final asking price, and the median sold at 98.1% of it. A year earlier, in November 2025, 49 homes sold and the median condo went for $872,000.",
+   "closingsFrom": "2025-12-01",
+   "closingsTo": "2026-11-30",
    "types": [
     {
      "type": "SF",
      "label": "Single-family",
-     "median": 1302500,
-     "ratio": 1.0083,
+     "median": 1300000,
+     "ratio": 1.0402,
      "window": 3,
-     "monthsSupply": 3.6364
+     "monthsSupply": 4.1194
     },
     {
      "type": "CC",
      "label": "Condos",
-     "median": 850000,
-     "ratio": 0.9957,
+     "median": 860000,
+     "ratio": 0.9868,
      "window": 3,
-     "monthsSupply": 4.2457
+     "monthsSupply": 3.8507
     },
     {
      "type": "MF",
      "label": "Multi-family",
-     "median": 1320000,
-     "ratio": 0.9802,
+     "median": 1349000,
+     "ratio": 0.9781,
      "window": 3,
-     "monthsSupply": 4.2581
+     "monthsSupply": 3.1742
     }
    ]
   },
   {
    "town": "Medford",
    "slug": "medford-ma",
-   "month": "2026-10",
-   "path": "/market/medford-ma/2026-10",
-   "summary": "39 homes sold in Medford in October 2026: 18 single-family homes, 12 condos and 9 multi-families. The median single-family home sold for $811,000, about the same on September and down 10% against the twelve-month median of $900,000. 44% sold above their final asking price, and the median sold at 100.0% of it. A year earlier, in October 2025, 43 homes sold and the median single-family home went for $890,000.",
-   "closingsFrom": "2025-11-01",
-   "closingsTo": "2026-10-31",
+   "month": "2026-11",
+   "path": "/market/medford-ma/2026-11",
+   "summary": "48 homes sold in Medford in November 2026: 27 single-family homes, 19 condos and 2 multi-families — the most since August 2026. The median single-family home sold for $899,000, up 11% on October and about the same against the twelve-month median of $895,000. 56% sold above their final asking price, and the median sold at 100.7% of it. A year earlier, in November 2025, 26 homes sold and the median single-family home went for $1,005,000.",
+   "closingsFrom": "2025-12-01",
+   "closingsTo": "2026-11-30",
    "types": [
     {
      "type": "SF",
      "label": "Single-family",
-     "median": 900000,
-     "ratio": 1,
+     "median": 895250,
+     "ratio": 1.0001,
      "window": 3,
-     "monthsSupply": 2.1
+     "monthsSupply": 1.2336
     },
     {
      "type": "CC",
      "label": "Condos",
-     "median": 685000,
-     "ratio": 0.9851,
+     "median": 676500,
+     "ratio": 0.9841,
      "window": 3,
-     "monthsSupply": 3.9568
+     "monthsSupply": 2.9697
     },
     {
      "type": "MF",
      "label": "Multi-family",
-     "median": 1075500,
-     "ratio": 0.9667,
+     "median": 1076000,
+     "ratio": 0.9625,
      "window": 3,
-     "monthsSupply": 6.75
+     "monthsSupply": 5.4915
     }
    ]
   },
   {
    "town": "Malden",
    "slug": "malden-ma",
-   "month": "2026-10",
-   "path": "/market/malden-ma/2026-10",
-   "summary": "30 homes sold in Malden in October 2026: 12 single-family homes, 9 condos and 9 multi-families — the most since July 2026. The median single-family home sold for $751,000, up 10% on September and up 4% against the twelve-month median of $723,000. 58% sold above their final asking price, and the median sold at 101.2% of it. A year earlier, in October 2025, 31 homes sold and the median single-family home went for $698,000.",
-   "closingsFrom": "2025-11-01",
-   "closingsTo": "2026-10-31",
+   "month": "2026-11",
+   "path": "/market/malden-ma/2026-11",
+   "summary": "15 homes sold in Malden in November 2026: 7 single-family homes, 3 condos and 5 multi-families — the fewest since February 2026. The median single-family home sold for $680,000, down 12% on October and down 4% against the twelve-month median of $707,000. 43% sold above their final asking price, and the median sold at 97.2% of it. A year earlier, in November 2025, 28 homes sold and the median single-family home went for $744,000.",
+   "closingsFrom": "2025-12-01",
+   "closingsTo": "2026-11-30",
    "types": [
     {
      "type": "SF",
      "label": "Single-family",
-     "median": 722500,
-     "ratio": 0.992,
+     "median": 707000,
+     "ratio": 0.9931,
      "window": 3,
-     "monthsSupply": 1.5
+     "monthsSupply": 1.3884
     },
     {
      "type": "CC",
@@ -456,85 +448,85 @@
      "median": 430000,
      "ratio": 1,
      "window": 3,
-     "monthsSupply": 3.1059
+     "monthsSupply": 2.5714
     },
     {
      "type": "MF",
      "label": "Multi-family",
      "median": 980000,
-     "ratio": 0.984,
+     "ratio": 0.9825,
      "window": 3,
-     "monthsSupply": 3.24
+     "monthsSupply": 2.5979
     }
    ]
   },
   {
    "town": "Quincy",
    "slug": "quincy-ma",
-   "month": "2026-10",
-   "path": "/market/quincy-ma/2026-10",
-   "summary": "57 homes sold in Quincy in October 2026: 27 single-family homes, 24 condos and 6 multi-families — the fewest since April 2026. The median single-family home sold for $730,000, down 6% on September and down 4% against the twelve-month median of $760,000. 52% sold above their final asking price, and the median sold at 100.2% of it. A year earlier, in October 2025, 67 homes sold and the median single-family home went for $698,000.",
-   "closingsFrom": "2025-11-01",
-   "closingsTo": "2026-10-31",
+   "month": "2026-11",
+   "path": "/market/quincy-ma/2026-11",
+   "summary": "67 homes sold in Quincy in November 2026: 29 single-family homes, 32 condos and 6 multi-families. The median condo sold for $510,000, up 2% on October and up 2% against the twelve-month median of $501,000. 25% sold above their final asking price, and the median sold at 98.8% of it. A year earlier, in November 2025, 67 homes sold and the median condo went for $548,000.",
+   "closingsFrom": "2025-12-01",
+   "closingsTo": "2026-11-30",
    "types": [
     {
      "type": "SF",
      "label": "Single-family",
-     "median": 760000,
+     "median": 758000,
      "ratio": 1.0079,
      "window": 3,
-     "monthsSupply": 2.0755
+     "monthsSupply": 1.4569
     },
     {
      "type": "CC",
      "label": "Condos",
-     "median": 500000,
-     "ratio": 0.9867,
+     "median": 500500,
+     "ratio": 0.9872,
      "window": 3,
-     "monthsSupply": 3.4069
+     "monthsSupply": 3.3865
     },
     {
      "type": "MF",
      "label": "Multi-family",
-     "median": 970000,
+     "median": 980000,
      "ratio": 1.0008,
      "window": 3,
-     "monthsSupply": 3.6279
+     "monthsSupply": 2.8916
     }
    ]
   },
   {
    "town": "Braintree",
    "slug": "braintree-ma",
-   "month": "2026-10",
-   "path": "/market/braintree-ma/2026-10",
-   "summary": "35 homes sold in Braintree in October 2026: 26 single-family homes, 8 condos and 1 multi-family — the most since July 2026. The median single-family home sold for $713,000, down 15% on September and down 5% against the twelve-month median of $750,000. 54% sold above their final asking price, and the median sold at 100.5% of it. A year earlier, in October 2025, 32 homes sold and the median single-family home went for $681,000.",
-   "closingsFrom": "2025-11-01",
-   "closingsTo": "2026-10-31",
+   "month": "2026-11",
+   "path": "/market/braintree-ma/2026-11",
+   "summary": "22 homes sold in Braintree in November 2026: 14 single-family homes, 6 condos and 2 multi-families — the fewest since April 2026. The median single-family home sold for $808,000, up 13% on October and up 7% against the twelve-month median of $753,000. 64% sold above their final asking price, and the median sold at 102.3% of it. A year earlier, in November 2025, 25 homes sold and the median single-family home went for $747,000.",
+   "closingsFrom": "2025-12-01",
+   "closingsTo": "2026-11-30",
    "types": [
     {
      "type": "SF",
      "label": "Single-family",
-     "median": 750000,
-     "ratio": 1.0083,
+     "median": 752500,
+     "ratio": 1.0086,
      "window": 3,
-     "monthsSupply": 1.5868
+     "monthsSupply": 1.2821
     },
     {
      "type": "CC",
      "label": "Condos",
-     "median": 477500,
-     "ratio": 0.9803,
+     "median": 475000,
+     "ratio": 0.9767,
      "window": 3,
-     "monthsSupply": 3.2308
+     "monthsSupply": 2.1951
     },
     {
      "type": "MF",
      "label": "Multi-family",
      "median": 760000,
-     "ratio": 1.0009,
+     "ratio": 1,
      "window": 12,
-     "monthsSupply": 2.1818
+     "monthsSupply": 1.8462
     }
    ]
   }

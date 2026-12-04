@@ -1,0 +1,1477 @@
+{
+ "version": 1,
+ "town": "Somerville",
+ "slug": "somerville-ma",
+ "state": "MA",
+ "month": "2026-11",
+ "asOf": "2026-12-04",
+ "trackingSince": "2026-09-02",
+ "coverage": {
+  "sales": "2025-09-17",
+  "leases": "2025-11-30"
+ },
+ "windows": [
+  {
+   "months": 12,
+   "from": "2025-12-01",
+   "to": "2026-11-30",
+   "byType": {
+    "SF": {
+     "sales": 67,
+     "perMonth": 5.5833,
+     "median": 1300000,
+     "low": 1050000,
+     "high": 1800000,
+     "ppsf": 711,
+     "ratio": 1,
+     "over": 0.4627,
+     "at": 0.0896,
+     "under": 0.4478,
+     "premium": 70000,
+     "sqft": 1899
+    },
+    "CC": {
+     "sales": 402,
+     "perMonth": 33.5,
+     "median": 860000,
+     "low": 699000,
+     "high": 1160000,
+     "ppsf": 747,
+     "ratio": 1,
+     "over": 0.3408,
+     "at": 0.1791,
+     "under": 0.4801,
+     "premium": 28000,
+     "sqft": 1165
+    },
+    "MF": {
+     "sales": 155,
+     "perMonth": 12.9167,
+     "median": 1349000,
+     "low": 1100000,
+     "high": 1625000,
+     "ppsf": 458,
+     "ratio": 0.9933,
+     "over": 0.3613,
+     "at": 0.1226,
+     "under": 0.5161,
+     "premium": 58000,
+     "sqft": 2993
+    }
+   },
+   "all": {
+    "sales": 624,
+    "perMonth": 52,
+    "median": 1049000,
+    "low": 760000,
+    "high": 1350000,
+    "ppsf": 669,
+    "ratio": 1,
+    "over": 0.359,
+    "at": 0.1554,
+    "under": 0.4856,
+    "premium": 37050,
+    "sqft": 1606
+   }
+  },
+  {
+   "months": 6,
+   "from": "2026-06-01",
+   "to": "2026-11-30",
+   "byType": {
+    "SF": {
+     "sales": 39,
+     "perMonth": 6.5,
+     "median": 1245000,
+     "low": 975000,
+     "high": 1500000,
+     "ppsf": 724,
+     "ratio": 1.0018,
+     "over": 0.5385,
+     "at": 0.1026,
+     "under": 0.359,
+     "premium": 60100,
+     "sqft": 1650
+    },
+    "CC": {
+     "sales": 217,
+     "perMonth": 36.1667,
+     "median": 855000,
+     "low": 692000,
+     "high": 1130000,
+     "ppsf": 748,
+     "ratio": 1,
+     "over": 0.3318,
+     "at": 0.1889,
+     "under": 0.4793,
+     "premium": 29550,
+     "sqft": 1169
+    },
+    "MF": {
+     "sales": 96,
+     "perMonth": 16,
+     "median": 1350000,
+     "low": 1100000,
+     "high": 1622500,
+     "ppsf": 480,
+     "ratio": 0.9916,
+     "over": 0.3542,
+     "at": 0.1146,
+     "under": 0.5313,
+     "premium": 58000,
+     "sqft": 2951
+    }
+   },
+   "all": {
+    "sales": 352,
+    "perMonth": 58.6667,
+    "median": 1050000,
+    "low": 762000,
+    "high": 1365000,
+    "ppsf": 664,
+    "ratio": 1,
+    "over": 0.3608,
+    "at": 0.1591,
+    "under": 0.4801,
+    "premium": 40000,
+    "sqft": 1614
+   }
+  },
+  {
+   "months": 3,
+   "from": "2026-09-01",
+   "to": "2026-11-30",
+   "byType": {
+    "SF": {
+     "sales": 16,
+     "perMonth": 5.3333,
+     "median": 1280000,
+     "low": 1050000,
+     "high": 1345000,
+     "ppsf": 791,
+     "ratio": 1.0402,
+     "over": 0.625,
+     "at": 0.0625,
+     "under": 0.3125,
+     "premium": 82500,
+     "sqft": 1528
+    },
+    "CC": {
+     "sales": 68,
+     "perMonth": 22.6667,
+     "median": 882000,
+     "low": 699000,
+     "high": 1100000,
+     "ppsf": 741,
+     "ratio": 0.9868,
+     "over": 0.25,
+     "at": 0.1912,
+     "under": 0.5588,
+     "premium": 12000,
+     "sqft": 1188
+    },
+    "MF": {
+     "sales": 46,
+     "perMonth": 15.3333,
+     "median": 1350000,
+     "low": 1100000,
+     "high": 1570000,
+     "ppsf": 440,
+     "ratio": 0.9781,
+     "over": 0.3043,
+     "at": 0.087,
+     "under": 0.6087,
+     "premium": 43250,
+     "sqft": 3143
+    }
+   },
+   "all": {
+    "sales": 130,
+    "perMonth": 43.3333,
+    "median": 1095500,
+    "low": 795000,
+    "high": 1399900,
+    "ppsf": 634,
+    "ratio": 0.9868,
+    "over": 0.3154,
+    "at": 0.1385,
+    "under": 0.5462,
+    "premium": 41000,
+    "sqft": 1730
+   }
+  }
+ ],
+ "series": [
+  {
+   "month": "2025-12",
+   "byType": {
+    "SF": {
+     "sales": 3,
+     "perMonth": 3,
+     "median": null,
+     "low": null,
+     "high": null,
+     "ppsf": null,
+     "ratio": null,
+     "over": null,
+     "at": null,
+     "under": null,
+     "premium": null,
+     "sqft": null
+    },
+    "CC": {
+     "sales": 29,
+     "perMonth": 29,
+     "median": 755000,
+     "low": 640000,
+     "high": 1060000,
+     "ppsf": 738,
+     "ratio": 0.988,
+     "over": 0.2414,
+     "at": 0.069,
+     "under": 0.6897,
+     "premium": 30000,
+     "sqft": 1005
+    },
+    "MF": {
+     "sales": 16,
+     "perMonth": 16,
+     "median": 1224250,
+     "low": 1070000,
+     "high": 1490000,
+     "ppsf": 400,
+     "ratio": 0.9967,
+     "over": 0.1875,
+     "at": 0.3125,
+     "under": 0.5,
+     "premium": null,
+     "sqft": 3058
+    }
+   },
+   "all": {
+    "sales": 48,
+    "perMonth": 48,
+    "median": 999500,
+    "low": 739000,
+    "high": 1235000,
+    "ppsf": 610,
+    "ratio": 0.9892,
+    "over": 0.2292,
+    "at": 0.1458,
+    "under": 0.625,
+    "premium": 30000,
+    "sqft": 1745
+   }
+  },
+  {
+   "month": "2026-01",
+   "byType": {
+    "SF": {
+     "sales": 5,
+     "perMonth": 5,
+     "median": 1785000,
+     "low": 1350000,
+     "high": 1800000,
+     "ppsf": 815,
+     "ratio": 0.9644,
+     "over": 0.2,
+     "at": 0,
+     "under": 0.8,
+     "premium": null,
+     "sqft": 2685
+    },
+    "CC": {
+     "sales": 23,
+     "perMonth": 23,
+     "median": 850000,
+     "low": 630000,
+     "high": 1100000,
+     "ppsf": 920,
+     "ratio": 1,
+     "over": 0.3478,
+     "at": 0.1739,
+     "under": 0.4783,
+     "premium": 7000,
+     "sqft": 915
+    },
+    "MF": {
+     "sales": 3,
+     "perMonth": 3,
+     "median": null,
+     "low": null,
+     "high": null,
+     "ppsf": null,
+     "ratio": null,
+     "over": null,
+     "at": null,
+     "under": null,
+     "premium": null,
+     "sqft": null
+    }
+   },
+   "all": {
+    "sales": 31,
+    "perMonth": 31,
+    "median": 918750,
+    "low": 685000,
+    "high": 1335000,
+    "ppsf": 852,
+    "ratio": 0.9852,
+    "over": 0.2903,
+    "at": 0.129,
+    "under": 0.5806,
+    "premium": 7000,
+    "sqft": 1071
+   }
+  },
+  {
+   "month": "2026-02",
+   "byType": {
+    "SF": {
+     "sales": 6,
+     "perMonth": 6,
+     "median": 1650000,
+     "low": 1550000,
+     "high": 1915000,
+     "ppsf": 728,
+     "ratio": 1.0121,
+     "over": 0.6667,
+     "at": 0.1667,
+     "under": 0.1667,
+     "premium": null,
+     "sqft": 2370
+    },
+    "CC": {
+     "sales": 25,
+     "perMonth": 25,
+     "median": 975000,
+     "low": 745000,
+     "high": 1160000,
+     "ppsf": 665,
+     "ratio": 0.9894,
+     "over": 0.24,
+     "at": 0.16,
+     "under": 0.6,
+     "premium": 43500,
+     "sqft": 1358
+    },
+    "MF": {
+     "sales": 5,
+     "perMonth": 5,
+     "median": 1350000,
+     "low": 1160000,
+     "high": 1705000,
+     "ppsf": null,
+     "ratio": 0.9644,
+     "over": 0.4,
+     "at": 0,
+     "under": 0.6,
+     "premium": null,
+     "sqft": null
+    }
+   },
+   "all": {
+    "sales": 36,
+    "perMonth": 36,
+    "median": 1008250,
+    "low": 770000,
+    "high": 1490000,
+    "ppsf": 660,
+    "ratio": 0.9919,
+    "over": 0.3333,
+    "at": 0.1389,
+    "under": 0.5278,
+    "premium": 43500,
+    "sqft": 1717
+   }
+  },
+  {
+   "month": "2026-03",
+   "byType": {
+    "SF": {
+     "sales": 4,
+     "perMonth": 4,
+     "median": null,
+     "low": null,
+     "high": null,
+     "ppsf": null,
+     "ratio": null,
+     "over": null,
+     "at": null,
+     "under": null,
+     "premium": null,
+     "sqft": null
+    },
+    "CC": {
+     "sales": 23,
+     "perMonth": 23,
+     "median": 745000,
+     "low": 640000,
+     "high": 1201000,
+     "ppsf": 690,
+     "ratio": 1,
+     "over": 0.3043,
+     "at": 0.2174,
+     "under": 0.4783,
+     "premium": 53000,
+     "sqft": 1110
+    },
+    "MF": {
+     "sales": 8,
+     "perMonth": 8,
+     "median": 1410500,
+     "low": 1100000,
+     "high": 1610000,
+     "ppsf": 405,
+     "ratio": 1.0029,
+     "over": 0.5,
+     "at": 0.125,
+     "under": 0.375,
+     "premium": null,
+     "sqft": 3259
+    }
+   },
+   "all": {
+    "sales": 35,
+    "perMonth": 35,
+    "median": 854900,
+    "low": 735000,
+    "high": 1300000,
+    "ppsf": 658,
+    "ratio": 1,
+    "over": 0.3429,
+    "at": 0.1714,
+    "under": 0.4857,
+    "premium": 59500,
+    "sqft": 1508
+   }
+  },
+  {
+   "month": "2026-04",
+   "byType": {
+    "SF": {
+     "sales": 5,
+     "perMonth": 5,
+     "median": 1300000,
+     "low": 1187500,
+     "high": 1510000,
+     "ppsf": 708,
+     "ratio": 0.9897,
+     "over": 0.4,
+     "at": 0,
+     "under": 0.6,
+     "premium": null,
+     "sqft": 1728
+    },
+    "CC": {
+     "sales": 40,
+     "perMonth": 40,
+     "median": 867750,
+     "low": 640000,
+     "high": 1300000,
+     "ppsf": 711,
+     "ratio": 1,
+     "over": 0.475,
+     "at": 0.175,
+     "under": 0.35,
+     "premium": 20000,
+     "sqft": 1386
+    },
+    "MF": {
+     "sales": 16,
+     "perMonth": 16,
+     "median": 1262778,
+     "low": 1025000,
+     "high": 1751500,
+     "ppsf": 448,
+     "ratio": 0.9935,
+     "over": 0.5,
+     "at": 0,
+     "under": 0.5,
+     "premium": 40000,
+     "sqft": 2993
+    }
+   },
+   "all": {
+    "sales": 61,
+    "perMonth": 61,
+    "median": 1100000,
+    "low": 790000,
+    "high": 1325555,
+    "ppsf": 651,
+    "ratio": 1,
+    "over": 0.4754,
+    "at": 0.1148,
+    "under": 0.4098,
+    "premium": 25000,
+    "sqft": 1683
+   }
+  },
+  {
+   "month": "2026-05",
+   "byType": {
+    "SF": {
+     "sales": 5,
+     "perMonth": 5,
+     "median": 1699000,
+     "low": 1200000,
+     "high": 2050000,
+     "ppsf": 688,
+     "ratio": 0.9584,
+     "over": 0.2,
+     "at": 0.2,
+     "under": 0.6,
+     "premium": null,
+     "sqft": 1996
+    },
+    "CC": {
+     "sales": 45,
+     "perMonth": 45,
+     "median": 985000,
+     "low": 795000,
+     "high": 1160000,
+     "ppsf": 779,
+     "ratio": 1,
+     "over": 0.4,
+     "at": 0.2,
+     "under": 0.4,
+     "premium": 36000,
+     "sqft": 1256
+    },
+    "MF": {
+     "sales": 11,
+     "perMonth": 11,
+     "median": 1460000,
+     "low": 1200000,
+     "high": 1750000,
+     "ppsf": 487,
+     "ratio": 1,
+     "over": 0.4545,
+     "at": 0.1818,
+     "under": 0.3636,
+     "premium": 144000,
+     "sqft": 3185
+    }
+   },
+   "all": {
+    "sales": 61,
+    "perMonth": 61,
+    "median": 1085000,
+    "low": 810000,
+    "high": 1320000,
+    "ppsf": 724,
+    "ratio": 1,
+    "over": 0.3934,
+    "at": 0.1967,
+    "under": 0.4098,
+    "premium": 50500,
+    "sqft": 1575
+   }
+  },
+  {
+   "month": "2026-06",
+   "byType": {
+    "SF": {
+     "sales": 10,
+     "perMonth": 10,
+     "median": 1335000,
+     "low": 1100000,
+     "high": 2241000,
+     "ppsf": 731,
+     "ratio": 1.0009,
+     "over": 0.5,
+     "at": 0.2,
+     "under": 0.3,
+     "premium": 70000,
+     "sqft": 2398
+    },
+    "CC": {
+     "sales": 62,
+     "perMonth": 62,
+     "median": 967450,
+     "low": 700000,
+     "high": 1215000,
+     "ppsf": 748,
+     "ratio": 1,
+     "over": 0.4355,
+     "at": 0.2258,
+     "under": 0.3387,
+     "premium": 35000,
+     "sqft": 1243
+    },
+    "MF": {
+     "sales": 18,
+     "perMonth": 18,
+     "median": 1398000,
+     "low": 1050000,
+     "high": 1665000,
+     "ppsf": 488,
+     "ratio": 1.0053,
+     "over": 0.5,
+     "at": 0.0556,
+     "under": 0.4444,
+     "premium": 65001,
+     "sqft": 3094
+    }
+   },
+   "all": {
+    "sales": 90,
+    "perMonth": 90,
+    "median": 1055000,
+    "low": 775000,
+    "high": 1399000,
+    "ppsf": 701,
+    "ratio": 1,
+    "over": 0.4556,
+    "at": 0.1889,
+    "under": 0.3556,
+    "premium": 41000,
+    "sqft": 1693
+   }
+  },
+  {
+   "month": "2026-07",
+   "byType": {
+    "SF": {
+     "sales": 8,
+     "perMonth": 8,
+     "median": 1002500,
+     "low": 765000,
+     "high": 1055000,
+     "ppsf": 655,
+     "ratio": 1.0029,
+     "over": 0.5,
+     "at": 0.125,
+     "under": 0.375,
+     "premium": null,
+     "sqft": 1398
+    },
+    "CC": {
+     "sales": 53,
+     "perMonth": 53,
+     "median": 762000,
+     "low": 645000,
+     "high": 930000,
+     "ppsf": 762,
+     "ratio": 0.9927,
+     "over": 0.3208,
+     "at": 0.1321,
+     "under": 0.5472,
+     "premium": 16000,
+     "sqft": 1076
+    },
+    "MF": {
+     "sales": 18,
+     "perMonth": 18,
+     "median": 1347500,
+     "low": 1187000,
+     "high": 1650000,
+     "ppsf": 494,
+     "ratio": 1.0086,
+     "over": 0.5,
+     "at": 0.1667,
+     "under": 0.3333,
+     "premium": 61000,
+     "sqft": 2921
+    }
+   },
+   "all": {
+    "sales": 79,
+    "perMonth": 79,
+    "median": 880000,
+    "low": 703000,
+    "high": 1240000,
+    "ppsf": 663,
+    "ratio": 1,
+    "over": 0.3797,
+    "at": 0.1392,
+    "under": 0.481,
+    "premium": 29250,
+    "sqft": 1218
+   }
+  },
+  {
+   "month": "2026-08",
+   "byType": {
+    "SF": {
+     "sales": 5,
+     "perMonth": 5,
+     "median": 1050000,
+     "low": 840000,
+     "high": 1325000,
+     "ppsf": 803,
+     "ratio": 0.9894,
+     "over": 0.4,
+     "at": 0,
+     "under": 0.6,
+     "premium": null,
+     "sqft": 1804
+    },
+    "CC": {
+     "sales": 34,
+     "perMonth": 34,
+     "median": 852000,
+     "low": 705000,
+     "high": 1365000,
+     "ppsf": 754,
+     "ratio": 1,
+     "over": 0.3235,
+     "at": 0.2059,
+     "under": 0.4706,
+     "premium": 29100,
+     "sqft": 1201
+    },
+    "MF": {
+     "sales": 14,
+     "perMonth": 14,
+     "median": 1402500,
+     "low": 1150000,
+     "high": 1599000,
+     "ppsf": 490,
+     "ratio": 0.9802,
+     "over": 0.1429,
+     "at": 0.2143,
+     "under": 0.6429,
+     "premium": null,
+     "sqft": 2752
+    }
+   },
+   "all": {
+    "sales": 53,
+    "perMonth": 53,
+    "median": 1100000,
+    "low": 775000,
+    "high": 1400000,
+    "ppsf": 686,
+    "ratio": 0.9912,
+    "over": 0.283,
+    "at": 0.1887,
+    "under": 0.5283,
+    "premium": 35000,
+    "sqft": 1685
+   }
+  },
+  {
+   "month": "2026-09",
+   "byType": {
+    "SF": {
+     "sales": 7,
+     "perMonth": 7,
+     "median": 1260000,
+     "low": 1240000,
+     "high": 1345000,
+     "ppsf": 847,
+     "ratio": 1.0428,
+     "over": 0.8571,
+     "at": 0.1429,
+     "under": 0,
+     "premium": 55000,
+     "sqft": 1464
+    },
+    "CC": {
+     "sales": 22,
+     "perMonth": 22,
+     "median": 764000,
+     "low": 680000,
+     "high": 1025000,
+     "ppsf": 709,
+     "ratio": 0.99,
+     "over": 0.2727,
+     "at": 0.1818,
+     "under": 0.5455,
+     "premium": 10550,
+     "sqft": 1117
+    },
+    "MF": {
+     "sales": 18,
+     "perMonth": 18,
+     "median": 1395500,
+     "low": 1240000,
+     "high": 1590000,
+     "ppsf": 447,
+     "ratio": 0.9935,
+     "over": 0.3889,
+     "at": 0.0556,
+     "under": 0.5556,
+     "premium": 46500,
+     "sqft": 3195
+    }
+   },
+   "all": {
+    "sales": 47,
+    "perMonth": 47,
+    "median": 1240000,
+    "low": 768000,
+    "high": 1441000,
+    "ppsf": 657,
+    "ratio": 1,
+    "over": 0.4043,
+    "at": 0.1277,
+    "under": 0.4681,
+    "premium": 40000,
+    "sqft": 1622
+   }
+  },
+  {
+   "month": "2026-10",
+   "byType": {
+    "SF": {
+     "sales": 2,
+     "perMonth": 2,
+     "median": null,
+     "low": null,
+     "high": null,
+     "ppsf": null,
+     "ratio": null,
+     "over": null,
+     "at": null,
+     "under": null,
+     "premium": null,
+     "sqft": null
+    },
+    "CC": {
+     "sales": 23,
+     "perMonth": 23,
+     "median": 885000,
+     "low": 699000,
+     "high": 1125000,
+     "ppsf": 742,
+     "ratio": 0.995,
+     "over": 0.2609,
+     "at": 0.2174,
+     "under": 0.5217,
+     "premium": 68000,
+     "sqft": 1294
+    },
+    "MF": {
+     "sales": 15,
+     "perMonth": 15,
+     "median": 1328888,
+     "low": 999900,
+     "high": 1600000,
+     "ppsf": 428,
+     "ratio": 0.969,
+     "over": 0.2,
+     "at": 0.1333,
+     "under": 0.6667,
+     "premium": null,
+     "sqft": 2867
+    }
+   },
+   "all": {
+    "sales": 40,
+    "perMonth": 40,
+    "median": 1044444,
+    "low": 763000,
+    "high": 1400000,
+    "ppsf": 574,
+    "ratio": 0.9832,
+    "over": 0.225,
+    "at": 0.175,
+    "under": 0.6,
+    "premium": 35000,
+    "sqft": 1864
+   }
+  },
+  {
+   "month": "2026-11",
+   "byType": {
+    "SF": {
+     "sales": 7,
+     "perMonth": 7,
+     "median": 1300000,
+     "low": 1050000,
+     "high": 1375000,
+     "ppsf": 564,
+     "ratio": 1.0476,
+     "over": 0.5714,
+     "at": 0,
+     "under": 0.4286,
+     "premium": null,
+     "sqft": 1877
+    },
+    "CC": {
+     "sales": 23,
+     "perMonth": 23,
+     "median": 999000,
+     "low": 750000,
+     "high": 1100000,
+     "ppsf": 761,
+     "ratio": 0.9812,
+     "over": 0.2174,
+     "at": 0.1739,
+     "under": 0.6087,
+     "premium": 10000,
+     "sqft": 1153
+    },
+    "MF": {
+     "sales": 13,
+     "perMonth": 13,
+     "median": 1310000,
+     "low": 1040000,
+     "high": 1500000,
+     "ppsf": 449,
+     "ratio": 0.9684,
+     "over": 0.3077,
+     "at": 0.0769,
+     "under": 0.6154,
+     "premium": null,
+     "sqft": 2956
+    }
+   },
+   "all": {
+    "sales": 43,
+    "perMonth": 43,
+    "median": 1065000,
+    "low": 925000,
+    "high": 1311007,
+    "ppsf": 651,
+    "ratio": 0.9829,
+    "over": 0.3023,
+    "at": 0.1163,
+    "under": 0.5814,
+    "premium": 55000,
+    "sqft": 1723
+   }
+  }
+ ],
+ "yearAgo": {
+  "month": {
+   "month": "2025-11",
+   "byType": {
+    "SF": {
+     "sales": 6,
+     "perMonth": 6,
+     "median": 1297500,
+     "low": 935000,
+     "high": 2235000,
+     "ppsf": 757,
+     "ratio": 1.0085,
+     "over": 0.5,
+     "at": 0.1667,
+     "under": 0.3333,
+     "premium": null,
+     "sqft": 2242
+    },
+    "CC": {
+     "sales": 29,
+     "perMonth": 29,
+     "median": 871500,
+     "low": 734000,
+     "high": 929000,
+     "ppsf": 763,
+     "ratio": 0.9935,
+     "over": 0.3448,
+     "at": 0.1379,
+     "under": 0.5172,
+     "premium": 30050,
+     "sqft": 1100
+    },
+    "MF": {
+     "sales": 14,
+     "perMonth": 14,
+     "median": 1175000,
+     "low": 975000,
+     "high": 1240000,
+     "ppsf": 485,
+     "ratio": 0.9913,
+     "over": 0.2857,
+     "at": 0.1429,
+     "under": 0.5714,
+     "premium": null,
+     "sqft": 2386
+    }
+   },
+   "all": {
+    "sales": 49,
+    "perMonth": 49,
+    "median": 929000,
+    "low": 789000,
+    "high": 1200000,
+    "ppsf": 703,
+    "ratio": 0.9935,
+    "over": 0.3469,
+    "at": 0.1429,
+    "under": 0.5102,
+    "premium": 30100,
+    "sqft": 1359
+   }
+  },
+  "windows": [
+   null,
+   null,
+   null
+  ],
+  "inventory": null
+ },
+ "inventory": {
+  "byType": {
+   "SF": {
+    "available": 23,
+    "pending": 8,
+    "pendingShare": 0.2581,
+    "monthsSupply": 4.1194,
+    "askMedian": 1690000,
+    "askPpsf": 669,
+    "cuts": 8,
+    "cutSize": 0.0423,
+    "fresh": 10
+   },
+   "CC": {
+    "available": 129,
+    "pending": 37,
+    "pendingShare": 0.2229,
+    "monthsSupply": 3.8507,
+    "askMedian": 935000,
+    "askPpsf": 727,
+    "cuts": 58,
+    "cutSize": 0.0318,
+    "fresh": 48
+   },
+   "MF": {
+    "available": 41,
+    "pending": 15,
+    "pendingShare": 0.2679,
+    "monthsSupply": 3.1742,
+    "askMedian": 1519999,
+    "askPpsf": 496,
+    "cuts": 16,
+    "cutSize": 0.0495,
+    "fresh": 11
+   }
+  },
+  "all": {
+   "available": 193,
+   "pending": 60,
+   "pendingShare": 0.2372,
+   "monthsSupply": 3.7115,
+   "askMedian": 1099000,
+   "askPpsf": 673,
+   "cuts": 82,
+   "cutSize": 0.0344,
+   "fresh": 69
+  }
+ },
+ "bands": [
+  {
+   "label": "Under $500k",
+   "min": 0,
+   "max": 500000,
+   "sales": 27,
+   "ratio": 0.9896,
+   "over": 0.2222,
+   "available": 10,
+   "pending": 5,
+   "monthsSupply": 4.4444
+  },
+  {
+   "label": "$500k–$750k",
+   "min": 500000,
+   "max": 750000,
+   "sales": 119,
+   "ratio": 0.9921,
+   "over": 0.2689,
+   "available": 23,
+   "pending": 9,
+   "monthsSupply": 2.3193
+  },
+  {
+   "label": "$750k–$1M",
+   "min": 750000,
+   "max": 1000000,
+   "sales": 138,
+   "ratio": 1,
+   "over": 0.3551,
+   "available": 53,
+   "pending": 16,
+   "monthsSupply": 4.6087
+  },
+  {
+   "label": "$1M–$1.5M",
+   "min": 1000000,
+   "max": 1500000,
+   "sales": 233,
+   "ratio": 1,
+   "over": 0.412,
+   "available": 66,
+   "pending": 20,
+   "monthsSupply": 3.3991
+  },
+  {
+   "label": "$1.5M–$2M",
+   "min": 1500000,
+   "max": 2000000,
+   "sales": 79,
+   "ratio": 1,
+   "over": 0.4177,
+   "available": 19,
+   "pending": 9,
+   "monthsSupply": 2.8861
+  },
+  {
+   "label": "$2M–$3M",
+   "min": 2000000,
+   "max": 3000000,
+   "sales": 27,
+   "ratio": 0.979,
+   "over": 0.2963,
+   "available": 19,
+   "pending": 1,
+   "monthsSupply": 8.4444
+  },
+  {
+   "label": "$3M and up",
+   "min": 3000000,
+   "max": null,
+   "sales": 1,
+   "ratio": null,
+   "over": null,
+   "available": 3,
+   "pending": 0,
+   "monthsSupply": null
+  }
+ ],
+ "beds": {
+  "SF": [
+   {
+    "label": "2 bedrooms or fewer",
+    "sales": 3,
+    "median": null,
+    "ppsf": null,
+    "ratio": null,
+    "sqft": null
+   },
+   {
+    "label": "3 bedrooms",
+    "sales": 23,
+    "median": 1100000,
+    "ppsf": 796,
+    "ratio": 1.0357,
+    "sqft": 1438
+   },
+   {
+    "label": "4 bedrooms",
+    "sales": 27,
+    "median": 1531000,
+    "ppsf": 724,
+    "ratio": 0.9878,
+    "sqft": 2230
+   },
+   {
+    "label": "5 bedrooms",
+    "sales": 10,
+    "median": 1707500,
+    "ppsf": 713,
+    "ratio": 1.0192,
+    "sqft": 2593
+   },
+   {
+    "label": "6 or more",
+    "sales": 4,
+    "median": null,
+    "ppsf": null,
+    "ratio": null,
+    "sqft": null
+   }
+  ],
+  "CC": [
+   {
+    "label": "Studio or 1 bedroom",
+    "sales": 66,
+    "median": 614500,
+    "ppsf": 827,
+    "ratio": 0.993,
+    "sqft": 721
+   },
+   {
+    "label": "2 bedrooms",
+    "sales": 178,
+    "median": 772500,
+    "ppsf": 791,
+    "ratio": 1,
+    "sqft": 1037
+   },
+   {
+    "label": "3 bedrooms or more",
+    "sales": 158,
+    "median": 1215000,
+    "ppsf": 669,
+    "ratio": 1,
+    "sqft": 1791
+   }
+  ]
+ },
+ "zips": {
+  "SF": [
+   {
+    "label": "02143",
+    "sales": 23,
+    "median": 1305000,
+    "ppsf": 744,
+    "ratio": 1.0084,
+    "sqft": 1968
+   },
+   {
+    "label": "02144",
+    "sales": 18,
+    "median": 1699500,
+    "ppsf": 824,
+    "ratio": 1,
+    "sqft": 2080
+   },
+   {
+    "label": "02145",
+    "sales": 26,
+    "median": 1075000,
+    "ppsf": 571,
+    "ratio": 0.9895,
+    "sqft": 1879
+   }
+  ],
+  "CC": [
+   {
+    "label": "02143",
+    "sales": 151,
+    "median": 850000,
+    "ppsf": 810,
+    "ratio": 1,
+    "sqft": 1070
+   },
+   {
+    "label": "02144",
+    "sales": 105,
+    "median": 985000,
+    "ppsf": 754,
+    "ratio": 1,
+    "sqft": 1304
+   },
+   {
+    "label": "02145",
+    "sales": 143,
+    "median": 745000,
+    "ppsf": 660,
+    "ratio": 0.9903,
+    "sqft": 1166
+   }
+  ]
+ },
+ "rentals": {
+  "windows": [
+   {
+    "months": 12,
+    "from": "2025-12-01",
+    "to": "2026-11-30",
+    "rows": [
+     {
+      "label": "Studio",
+      "n": 31,
+      "median": 2195,
+      "low": 1850,
+      "high": 2500
+     },
+     {
+      "label": "1 bedroom",
+      "n": 170,
+      "median": 2600,
+      "low": 2300,
+      "high": 3000
+     },
+     {
+      "label": "2 bedrooms",
+      "n": 365,
+      "median": 3150,
+      "low": 2895,
+      "high": 3650
+     },
+     {
+      "label": "3 bedrooms",
+      "n": 262,
+      "median": 3950,
+      "low": 3500,
+      "high": 4500
+     },
+     {
+      "label": "4 or more",
+      "n": 134,
+      "median": 4775,
+      "low": 4070,
+      "high": 5500
+     }
+    ],
+    "n": 962
+   },
+   {
+    "months": 6,
+    "from": "2026-06-01",
+    "to": "2026-11-30",
+    "rows": [
+     {
+      "label": "Studio",
+      "n": 18,
+      "median": 2185,
+      "low": 1900,
+      "high": 2450
+     },
+     {
+      "label": "1 bedroom",
+      "n": 103,
+      "median": 2550,
+      "low": 2300,
+      "high": 2975
+     },
+     {
+      "label": "2 bedrooms",
+      "n": 210,
+      "median": 3200,
+      "low": 2900,
+      "high": 3850
+     },
+     {
+      "label": "3 bedrooms",
+      "n": 132,
+      "median": 3850,
+      "low": 3450,
+      "high": 4400
+     },
+     {
+      "label": "4 or more",
+      "n": 74,
+      "median": 4595,
+      "low": 4100,
+      "high": 5300
+     }
+    ],
+    "n": 537
+   },
+   {
+    "months": 3,
+    "from": "2026-09-01",
+    "to": "2026-11-30",
+    "rows": [
+     {
+      "label": "Studio",
+      "n": 5,
+      "median": 2195,
+      "low": 1900,
+      "high": 2450
+     },
+     {
+      "label": "1 bedroom",
+      "n": 39,
+      "median": 2550,
+      "low": 2400,
+      "high": 3000
+     },
+     {
+      "label": "2 bedrooms",
+      "n": 77,
+      "median": 3200,
+      "low": 2850,
+      "high": 3800
+     },
+     {
+      "label": "3 bedrooms",
+      "n": 41,
+      "median": 3700,
+      "low": 3300,
+      "high": 4400
+     },
+     {
+      "label": "4 or more",
+      "n": 25,
+      "median": 4500,
+      "low": 3500,
+      "high": 5400
+     }
+    ],
+    "n": 187
+   }
+  ],
+  "month": {
+   "months": 1,
+   "from": "2026-11-01",
+   "to": "2026-11-30",
+   "rows": [
+    {
+     "label": "Studio",
+     "n": 1,
+     "median": null,
+     "low": null,
+     "high": null
+    },
+    {
+     "label": "1 bedroom",
+     "n": 6,
+     "median": 2550,
+     "low": 2000,
+     "high": 2750
+    },
+    {
+     "label": "2 bedrooms",
+     "n": 15,
+     "median": 3300,
+     "low": 2600,
+     "high": 3999
+    },
+    {
+     "label": "3 bedrooms",
+     "n": 12,
+     "median": 3400,
+     "low": 2850,
+     "high": 4000
+    },
+    {
+     "label": "4 or more",
+     "n": 3,
+     "median": null,
+     "low": null,
+     "high": null
+    }
+   ],
+   "n": 37
+  },
+  "asking": {
+   "months": 0,
+   "from": "2026-12-04",
+   "to": "2026-12-04",
+   "rows": [
+    {
+     "label": "Studio",
+     "n": 7,
+     "median": 2350,
+     "low": 1800,
+     "high": 2500
+    },
+    {
+     "label": "1 bedroom",
+     "n": 14,
+     "median": 2850,
+     "low": 2600,
+     "high": 3000
+    },
+    {
+     "label": "2 bedrooms",
+     "n": 54,
+     "median": 3200,
+     "low": 2800,
+     "high": 3600
+    },
+    {
+     "label": "3 bedrooms",
+     "n": 45,
+     "median": 3400,
+     "low": 3200,
+     "high": 3750
+    },
+    {
+     "label": "4 or more",
+     "n": 43,
+     "median": 4500,
+     "low": 3950,
+     "high": 5500
+    }
+   ],
+   "n": 163
+  }
+ }
+}
