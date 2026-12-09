@@ -9,6 +9,7 @@ import {
   gaBootScript,
   isInternalPath,
   markDeviceNotCounted,
+  safeLocation,
   track,
 } from '@/lib/analytics';
 
@@ -76,6 +77,15 @@ const Analytics = () => {
   */
   useEffect(() => {
     if (!GA_ENABLED || typeof window.gtag !== 'function') return;
+
+    // What gtag's automatic events report as the page, from here on: the
+    // redacted path, and the query string without anybody's key in it (see
+    // SECRET_PARAMS). Set even on an internal page, so nothing sent there
+    // carries the last public page's address either.
+    window.gtag('set', {
+      page_location: safeLocation(window.location.origin, path, window.location.search),
+    });
+
     if (isInternalPath(path)) return;
 
     const frame = requestAnimationFrame(() => {

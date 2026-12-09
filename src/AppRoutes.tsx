@@ -391,6 +391,9 @@ export const routes: RouteRecord[] = [
       // Where the links in the monthly market email land. noindex: each URL is one
       // subscriber's token.
       privatePage('market-email', 'Market Report Email', () => import('./pages/MarketEmail'), 'src/pages/MarketEmail.tsx'),
+      // The homes Kevin sent a client, with a map: /picks?k=<key>, made by Send
+      // listings. A query parameter rather than /picks/<key>, so no rewrite.
+      privatePage('picks', 'Homes picked for you', () => import('./pages/ListingPicks'), 'src/pages/ListingPicks.tsx'),
 
       privatePage('admin', 'Admin', () => import('./pages/AdminHome'), 'src/pages/AdminHome.tsx'),
       privatePage('admin/follow-up', 'Follow Up', () => import('./pages/FollowUp'), 'src/pages/FollowUp.tsx'),

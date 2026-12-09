@@ -112,6 +112,8 @@ const DARK_HERO_EXACT = new Set([
   // Confirming or stopping the market email. Not caught by the /market prefix,
   // which matches /market and /market/…, not /market-email.
   '/market-email',
+  // The homes Kevin sent a client (/picks?k=…): a compact PageShell hero.
+  '/picks',
 ]);
 
 /**

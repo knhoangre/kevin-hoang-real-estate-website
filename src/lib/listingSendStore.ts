@@ -6,7 +6,8 @@
 import type { MessagePreview } from '@/components/admin/MessagePanel';
 import { supabase } from '@/integrations/supabase/client';
 import type { Database, Json } from '@/integrations/supabase/types';
-import { homesFrom, type SendHome } from '@/lib/listingSend';
+import { homesFrom, type SendHome, type TextStyle } from '@/lib/listingSend';
+import { placesFrom, type ClientPlace } from '@/lib/picks';
 import {
   functionMessage,
   isBlankPerson,
@@ -27,6 +28,13 @@ export interface ListingSend {
   /** When the email last went. Says nothing about a text. */
   sentAt: string | null;
   createdAt: string;
+  /** What their page is called: /picks?k=<shareKey>. Not the row's id. */
+  shareKey: string;
+  /** When the client last opened their page, and how often. Kevin's own opens are not counted. */
+  openedAt: string | null;
+  openCount: number;
+  /** Where the client said they need to get to, on their page. */
+  places: ClientPlace[];
 }
 
 export interface SendDraft {
@@ -42,6 +50,10 @@ const toSend = (row: SendRow): ListingSend => ({
   note: row.note,
   sentAt: row.sent_at,
   createdAt: row.created_at,
+  shareKey: row.share_key,
+  openedAt: row.opened_at,
+  openCount: row.open_count,
+  places: placesFrom(row.places),
 });
 
 /**
@@ -100,10 +112,13 @@ export const deleteSend = async (id: string): Promise<void> => {
   if (error) throw error;
 };
 
-/** The message as the client would get it. SENDS NOTHING. */
-export const previewSend = async (id: string): Promise<MessagePreview> => {
+/**
+ * The message as the client would get it. SENDS NOTHING. `style` is the text's:
+ * one link to their page, or a link for each home. The email has both either way.
+ */
+export const previewSend = async (id: string, style: TextStyle): Promise<MessagePreview> => {
   const { data, error } = await supabase.functions.invoke('send-listings', {
-    body: { action: 'preview', id },
+    body: { action: 'preview', id, style },
   });
   if (error) throw new Error(await functionMessage(error, 'Could not write the message.'));
   return data as MessagePreview;

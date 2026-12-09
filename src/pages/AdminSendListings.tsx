@@ -23,11 +23,16 @@
  * The URL says what was OPENED, not what is being typed. Saving does not touch it:
  * changing it would run this page's view change, and take Kevin back to the top of
  * the page at the moment he pressed a button at the bottom of it.
+ *
+ * EVERY MESSAGE HAS ITS OWN PAGE FOR THE CLIENT, /picks?k=<key>: the homes on a
+ * map, with the T, buses, restaurants and highways, and a box for where they
+ * work. The text can be a short list and that one link instead of a link per home.
+ * Kevin sees here when it was opened and the places they typed.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ChevronRight, ExternalLink, Loader2, Plus, Trash2 } from 'lucide-react';
-import AdminShell, { AdminCard, adminActionClass } from '@/components/AdminShell';
+import { ArrowLeft, Check, ChevronRight, Copy, ExternalLink, Loader2, Map as MapIcon, Plus, Trash2 } from 'lucide-react';
+import AdminShell, { ADMIN_BUTTON, AdminCard, adminActionClass } from '@/components/AdminShell';
 import AdminList from '@/components/admin/AdminList';
 import ListingLookup from '@/components/admin/ListingLookup';
 import MessagePanel, { type MessageWords } from '@/components/admin/MessagePanel';
@@ -58,9 +63,12 @@ import {
   homeLine,
   mlsNumbersIn,
   nextPeople,
+  openedLine,
+  placesLine,
   withHomes,
   type SendClient,
   type SendHome,
+  type TextStyle,
 } from '@/lib/listingSend';
 import {
   createSend,
@@ -73,6 +81,7 @@ import {
 } from '@/lib/listingSendStore';
 import { formatPrice } from '@/lib/listings';
 import { listingPath } from '@/lib/listingUrl';
+import { picksUrl } from '@/lib/picks';
 import {
   blankPerson,
   draftOf,
@@ -82,11 +91,21 @@ import {
   type PersonDraft,
 } from '@/lib/showingTours';
 
-const WORDS: MessageWords = {
-  textLede:
+const TEXT_LEDE: Record<TextStyle, string> = {
+  page: 'Writes a short list of these homes and one link to their page. Copy it into a chat or open it in Messages. Nothing is sent from here.',
+  homes:
     'Writes these homes as a text, with each address, price and link. Copy it into a chat or open it in Messages. Nothing is sent from here.',
+};
+
+const TEXT_STYLES: { style: TextStyle; label: string }[] = [
+  { style: 'page', label: 'One link to their page' },
+  { style: 'homes', label: 'A link for each home' },
+];
+
+const WORDS: Omit<MessageWords, 'textLede'> = {
   textLabel: 'The homes as a text message',
-  emailLede: (who) => `Sends these homes to ${who}, with a photo of each and a copy to you.`,
+  emailLede: (who) =>
+    `Sends these homes to ${who}, with a photo of each, a button to their page, and a copy to you.`,
   noEmail: 'Nobody here has an email address. Add one above to email it, or send it as a text.',
   sentTitle: 'Listings emailed',
   buildError: 'Could not write the message',
@@ -98,6 +117,10 @@ const shortDate = (iso: string) =>
 
 const peopleDrafts = (send: ListingSend): PersonDraft[] =>
   send.people.length > 0 ? send.people.map(draftOf) : [blankPerson()];
+
+/** When any of a client's pages was last opened, if one ever was. */
+const lastOpened = (sends: ListingSend[]): string | null =>
+  sends.flatMap((s) => (s.openedAt ? [s.openedAt] : [])).sort().pop() ?? null;
 
 const keyOf = (send: ListingSend): string =>
   draftKey(send.people.map(draftOf), send.homes, send.note ?? '');
@@ -123,6 +146,10 @@ export default function AdminSendListings() {
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [savedKey, setSavedKey] = useState<string | null>(null);
   const [sentAt, setSentAt] = useState<string | null>(null);
+  // What the text carries. Not saved: it is a choice about this one text.
+  const [textStyle, setTextStyle] = useState<TextStyle>('page');
+  const [making, setMaking] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   // The field that adds a home.
   const [term, setTerm] = useState('');
@@ -292,6 +319,8 @@ export default function AdminSendListings() {
   /* ---- Saving, which generating does ----------------------------------- */
 
   const key = draftKey(people, homes, note);
+  /** The saved row on the form, for its page's link, opens and places. */
+  const current = rows.find((r) => r.id === currentId) ?? null;
 
   /**
    * The saved row this form describes, saving it first if it has changed. The
@@ -325,6 +354,33 @@ export default function AdminSendListings() {
       saving.current = null;
     });
     return saving.current;
+  };
+
+  /** The link before any message has been generated: saving is what makes it. */
+  const makeLink = async () => {
+    if (making) return;
+    setMaking(true);
+    try {
+      await persist();
+    } catch (err) {
+      toast({
+        variant: 'destructive',
+        title: 'Could not make the link',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    } finally {
+      setMaking(false);
+    }
+  };
+
+  const copyLink = async (link: string) => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast({ title: 'Select the link in the box and copy it.' });
+    }
   };
 
   /** A clean form, still for the same client if this is their page. */
@@ -544,12 +600,107 @@ export default function AdminSendListings() {
             <section>
               <h2 className={SECTION_HEADING}>Send it</h2>
               <AdminCard>
+                <div className="space-y-4 border-b border-gray-200 p-4 sm:p-6">
+                  <div className="flex items-center gap-2">
+                    <MapIcon className="h-4 w-4 text-champagne-ink" aria-hidden />
+                    <h3 className="text-sm font-semibold uppercase tracking-[0.15em] text-ink">Their page</h3>
+                  </div>
+                  <p className="text-sm leading-relaxed text-gray-600">
+                    Every home on one page, on a map with the T, buses, restaurants and highways, and a box
+                    where they can put in where they work to see how far each home is. Only someone with the
+                    link can open it.
+                  </p>
+                  {current ? (
+                    <>
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <input
+                          readOnly
+                          value={picksUrl(current.shareKey)}
+                          aria-label="Link to their page"
+                          onFocus={(e) => e.currentTarget.select()}
+                          className="numeral min-w-0 flex-1 rounded-md border border-gray-200 bg-bone px-3 py-2 text-sm text-ink"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => copyLink(picksUrl(current.shareKey))}
+                            className={ADMIN_BUTTON}
+                          >
+                            {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
+                            {copied ? 'Copied' : 'Copy'}
+                          </button>
+                          {/* Opened by Kevin, so the page knows it is him and does not count it. */}
+                          <a
+                            href={picksUrl(current.shareKey)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={ADMIN_BUTTON}
+                          >
+                            <ExternalLink className="h-4 w-4" aria-hidden />
+                            Open
+                          </a>
+                        </div>
+                      </div>
+                      {key !== savedKey && (
+                        <p className="text-xs text-amber-800">
+                          Their page shows this message as it was last saved.{' '}
+                          <button
+                            type="button"
+                            onClick={makeLink}
+                            disabled={making}
+                            className="font-semibold underline underline-offset-2 hover:text-champagne-ink"
+                          >
+                            Update it now
+                          </button>
+                          , or it updates when you generate the text or the email.
+                        </p>
+                      )}
+                      <p className="numeral text-xs text-gray-500">
+                        {openedLine(current.openCount, current.openedAt, sentStamp)}
+                        {placesLine(current.places) && (
+                          <span className="block text-ink">Their places: {placesLine(current.places)}</span>
+                        )}
+                      </p>
+                    </>
+                  ) : (
+                    <button type="button" onClick={makeLink} disabled={making} className={ADMIN_BUTTON}>
+                      {making ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <MapIcon className="h-4 w-4" aria-hidden />}
+                      Make the link
+                    </button>
+                  )}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+                    <span id="send-text-style" className="text-gray-600">
+                      In the text:
+                    </span>
+                    <span
+                      role="group"
+                      aria-labelledby="send-text-style"
+                      className="inline-flex overflow-hidden rounded-full border border-gray-200"
+                    >
+                      {TEXT_STYLES.map((option) => (
+                        <button
+                          key={option.style}
+                          type="button"
+                          aria-pressed={textStyle === option.style}
+                          onClick={() => setTextStyle(option.style)}
+                          className={`px-3.5 py-1.5 text-xs font-semibold transition-colors sm:px-4 sm:text-sm ${
+                            textStyle === option.style
+                              ? 'bg-ink-deep text-white'
+                              : 'text-gray-600 hover:text-champagne-ink'
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </span>
+                  </div>
+                </div>
                 <MessagePanel
                   people={named}
                   sentAt={sentAt}
-                  fingerprint={key}
+                  fingerprint={`${key}|${textStyle}`}
                   ready={homes.length > 0}
-                  build={async () => previewSend(await persist())}
+                  build={async () => previewSend(await persist(), textStyle)}
                   send={async () => {
                     const id = await persist();
                     const result = await emailSend(id);
@@ -559,7 +710,7 @@ export default function AdminSendListings() {
                     return result;
                   }}
                   onSent={setSentAt}
-                  words={WORDS}
+                  words={{ ...WORDS, textLede: TEXT_LEDE[textStyle] }}
                 />
               </AdminCard>
             </section>
@@ -582,9 +733,10 @@ export default function AdminSendListings() {
                   { label: 'Homes', primary: true },
                   { label: 'Made' },
                   { label: 'Email' },
+                  { label: 'Their page' },
                   { label: '', end: true },
                 ]}
-                grid="md:grid-cols-[minmax(0,2.6fr)_minmax(0,0.8fr)_minmax(0,1.2fr)_1rem]"
+                grid="md:grid-cols-[minmax(0,2.4fr)_minmax(0,0.7fr)_minmax(0,1.1fr)_minmax(0,1.3fr)_1rem]"
                 rows={client.sends.map((row) => ({
                   key: row.id,
                   to: `?id=${encodeURIComponent(row.id)}`,
@@ -595,12 +747,18 @@ export default function AdminSendListings() {
                           {homeLine(home)}
                         </span>
                       ))}
+                      {placesLine(row.places) && (
+                        <span className="numeral mt-0.5 block break-words text-xs text-gray-500">
+                          Their places: {placesLine(row.places)}
+                        </span>
+                      )}
                       {row.id === currentId && (
                         <span className="mt-0.5 block text-xs font-semibold text-champagne-ink">On the form above</span>
                       )}
                     </span>,
                     shortDate(row.createdAt),
                     row.sentAt ? `Sent ${sentStamp(row.sentAt)}` : 'Not emailed',
+                    openedLine(row.openCount, row.openedAt, sentStamp),
                     <ChevronRight key="c" className="hidden h-4 w-4 text-gray-400 md:block" aria-hidden />,
                   ],
                 }))}
@@ -629,6 +787,11 @@ export default function AdminSendListings() {
                       <span key="w" className="block min-w-0">
                         <span className="block font-medium text-ink">{clientName(c)}</span>
                         <span className="numeral block break-words text-xs text-gray-500">{clientContact(c)}</span>
+                        {lastOpened(c.sends) && (
+                          <span className="numeral block text-xs text-champagne-ink">
+                            Opened their page {shortDate(lastOpened(c.sends) as string)}
+                          </span>
+                        )}
                       </span>,
                       c.sends.length,
                       c.homeCount,

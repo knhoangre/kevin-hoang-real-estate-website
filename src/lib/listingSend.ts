@@ -317,3 +317,33 @@ export const nextPeople = (client: Pick<SendClient, 'sends'>): StoredPerson[] =>
 
 /** Words for a home that cannot be walked into. Mirrors `availabilityNote` in the function. */
 export const NOT_AVAILABLE = new Set(['CTG', 'UAG', 'SLD', 'RNT']);
+
+/**
+ * What the text says about the homes: one link to the client's own page with a
+ * short list above it, or a link for each home as it always was. The email has
+ * both whichever is chosen. Mirrors `TextStyle` in the send-listings function,
+ * which answers 400 to anything else.
+ */
+export type TextStyle = 'page' | 'homes';
+
+/**
+ * Whether the client has looked at their page. Kevin's own opens are never
+ * counted, by the function that stamps them, so this is somebody else.
+ * `stamp` formats a time; it is passed in so this stays pure.
+ */
+export const openedLine = (
+  count: number,
+  at: string | null,
+  stamp: (iso: string) => string
+): string => {
+  if (count <= 0 || !at) return 'Not opened yet';
+  return count === 1 ? `Opened once, ${stamp(at)}` : `Opened ${count} times · last ${stamp(at)}`;
+};
+
+/** "Work: 55 Fruit St, Boston" — what the client typed on their page, as they named it. */
+export const placesLine = (places: { label: string; address: string }[]): string | null =>
+  places.length === 0
+    ? null
+    : places
+        .map((p) => (p.label.trim() ? `${p.label.trim()}: ${p.address}` : p.address))
+        .join(' · ');

@@ -37,7 +37,8 @@ import { LOCATOR } from '@/lib/massgis';
 const STATE = 'https://arcgisserver.digital.mass.gov/arcgisserver/rest/services/AGOL';
 const SCHOOLS = `${STATE}/Massachusetts_PK_to_12_Schools/FeatureServer/0`;
 const OPEN_SPACE = `${STATE}/openspace/FeatureServer/0`;
-const INTERCHANGES = `${STATE}/LimitedAccessHighwayExits_and_Interchanges/FeatureServer/0`;
+/** Exported for the Send listings page (picksFetch.ts), which asks it about several homes. */
+export const INTERCHANGES = `${STATE}/LimitedAccessHighwayExits_and_Interchanges/FeatureServer/0`;
 const MBTA = 'https://api-v3.mbta.com/stops';
 const PHOTON = 'https://photon.komoot.io/reverse';
 
@@ -45,7 +46,7 @@ const METRES_PER_MILE = 1609.344;
 /** Long enough for a slow reply, short enough that the button is not a spinner for a minute. */
 const TIMEOUT_MS = 15_000;
 
-const getJson = async <T>(url: string): Promise<T> => {
+export const getJson = async <T>(url: string): Promise<T> => {
   const response = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!response.ok) throw new Error(`${new URL(url).host} answered ${response.status}`);
   return (await response.json()) as T;
@@ -79,7 +80,7 @@ export const locate = async (street: string, cityLine: string): Promise<LatLon |
 };
 
 /** Everything in a state layer within `miles` of the house. */
-const within = async (
+export const within = async (
   layer: string,
   home: LatLon,
   miles: number,
@@ -110,14 +111,23 @@ const within = async (
   return data.features ?? [];
 };
 
-const photon = async (home: LatLon, tag: string, km: number, limit: number): Promise<PhotonFeature[]> => {
+/**
+ * Places of one kind near a point. `tag` may be several, comma-free, as an array:
+ * Photon ORs repeated osm_tag filters, so restaurants and cafés are one request.
+ */
+export const photon = async (
+  home: LatLon,
+  tag: string | string[],
+  km: number,
+  limit: number
+): Promise<PhotonFeature[]> => {
   const params = new URLSearchParams({
     lat: String(home.lat),
     lon: String(home.lon),
     radius: String(km),
     limit: String(limit),
-    osm_tag: tag,
   });
+  for (const t of Array.isArray(tag) ? tag : [tag]) params.append('osm_tag', t);
   const data = await getJson<{ features?: PhotonFeature[] }>(`${PHOTON}?${params}`);
   return data.features ?? [];
 };

@@ -110,6 +110,16 @@ const PrivacyPolicy = () => {
                     can remove any of them from the analysis itself at any time.
                   </p>
 
+                  <h3 className="text-xl font-semibold text-ink mb-3">Pages of Homes Sent to You</h3>
+                  <p className="text-gray-700 mb-6">
+                    When Kevin Hoang sends you a link to a page of homes he picked for you, we record
+                    when that page is opened and how many times. If you add a place on it, such as
+                    where you work, we keep the address you typed and where it is on the map, so each
+                    home can show how far it is and so Kevin can look for homes near it. Kevin Hoang
+                    can see both. They are not sold or shared with other brokerages, lenders or
+                    advertisers, and you can remove a place from the page at any time.
+                  </p>
+
                   <h3 className="text-xl font-semibold text-ink mb-3">The Monthly Market Report Email</h3>
                   <p className="text-gray-700 mb-6">
                     When you sign up for the monthly market report, we keep your email address, the

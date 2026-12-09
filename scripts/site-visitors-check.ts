@@ -16,8 +16,10 @@ import {
   COUNTED_HOST,
   NOT_COUNTED_KEY,
   classifyReferrer,
+  SECRET_PARAMS,
   gaBootScript,
   gaDisableKey,
+  safeLocation,
 } from '../src/lib/analytics.ts';
 import {
   CLEAN_SINCE,
@@ -98,6 +100,43 @@ is(
   false,
   'blocked storage does not break the page or switch off a real visitor'
 );
+
+/* ---- Nobody's key goes to Google (2026-12-09) ----------------------------- */
+
+const firstSet = (href: string): unknown => {
+  const layer: unknown[][] = [];
+  const run = new Function('window', 'location', 'navigator', 'localStorage', 'dataLayer', gaBootScript(ID));
+  run({}, { hostname: new URL(href).hostname, href }, { webdriver: false }, { getItem: () => null }, layer);
+  const set = layer.map((args) => Array.from(args)).find((args) => args[0] === 'set');
+  return set ? (set[1] as { page_location?: string }).page_location : null;
+};
+
+is(
+  firstSet('https://www.kevinhoang.co/picks?k=Ab12Cd34Ef56Gh78'),
+  'https://www.kevinhoang.co/picks',
+  "the boot script sets the page's address without the client's key, before any hit"
+);
+is(
+  firstSet('https://kevinhoang.co/search/1-Elm-St-73568135?utm_source=open-house&utm_medium=email#photos'),
+  'https://kevinhoang.co/search/1-Elm-St-73568135?utm_source=open-house&utm_medium=email',
+  'and keeps utm_source, which is how GA4 says who came back, without the hash'
+);
+is(
+  firstSet('https://kevinhoang.co/market-email?confirm=0f8e&x=1'),
+  'https://kevinhoang.co/market-email?x=1',
+  "a market email token is dropped the same way"
+);
+is(
+  safeLocation('https://kevinhoang.co', '/auth/callback', '?code=abc&next=1'),
+  'https://kevinhoang.co/auth/callback?next=1',
+  'safeLocation drops the sign-in code'
+);
+is(
+  safeLocation('https://kevinhoang.co', '/picks', '?k=Ab12Cd34Ef56Gh78&unsubscribe=x'),
+  'https://kevinhoang.co/picks',
+  'and leaves no stray "?" when nothing else is left'
+);
+is(SECRET_PARAMS.includes('k'), true, "the /picks key is one of them");
 is(COUNTED_HOST.test('kevinhoang.co'), true, 'COUNTED_HOST matches the bare domain');
 is(gaBootScript(ID).includes("gtag('config','G-TEST123456',{send_page_view:false})"), true, 'the script still configures gtag');
 is(

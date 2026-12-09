@@ -7,6 +7,10 @@
  *   preview  Returns the message as a text and as the email's HTML. SENDS NOTHING
  *            and changes nothing. "Generate text message" calls this: Kevin copies
  *            the text, or opens it in Messages, and sends it from his own phone.
+ *            `style` says how the text gives the homes: 'page' (the default) is a
+ *            line each and one link to the client's own page, /picks?k=<key>;
+ *            'homes' is a link per home. The email always carries the page's
+ *            link above its cards.
  *
  *   send     Emails it to everyone on the row who has an address — one message,
  *            all of them on the To line — with Kevin on cc, and stamps `sent_at`.
@@ -22,7 +26,9 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { Resend } from 'npm:resend@3.1.0';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.38.4';
 import { fetchEmailListing, type EmailListing } from '../_shared/listingEmail.ts';
+import { pageUrl, isShareKey } from '../_shared/listingPage.ts';
 import {
+  isTextStyle,
   leftOutNotice,
   numbersOf,
   peopleOf,
@@ -51,10 +57,15 @@ serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
 
   try {
-    const { action, id } = await req.json();
+    const { action, id, style = 'page' } = await req.json();
 
     if (action !== 'preview' && action !== 'send') {
       return json({ error: 'Unknown action' }, 400);
+    }
+    // How the TEXT gives the homes: one link to the client's page, or one per
+    // home. A closed choice; the words themselves are still all read from here.
+    if (!isTextStyle(style)) {
+      return json({ error: 'Unknown text style' }, 400);
     }
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
@@ -86,7 +97,7 @@ serve(async (req) => {
 
     const { data: row, error: rowError } = await admin
       .from('listing_sends')
-      .select('id, clients, homes, note')
+      .select('id, clients, homes, note, share_key')
       .eq('id', id)
       .maybeSingle();
     if (rowError) {
@@ -115,8 +126,11 @@ serve(async (req) => {
     const names = people.map((p) => p.name);
     const note = row.note?.trim() || null;
     const subject = subjectFor(homes);
-    const text = renderText(names, note, homes);
-    const html = renderHtml(names, note, homes);
+    // The client's own page (/picks). Every row has a key since
+    // 20261209100000_listing_send_page; the check is for a row that somehow does not.
+    const pageLink = isShareKey(row.share_key) ? pageUrl(row.share_key) : null;
+    const text = renderText(names, note, homes, style === 'page' ? pageLink : null);
+    const html = renderHtml(names, note, homes, pageLink);
 
     if (action === 'preview') {
       return json({ subject, text, html, notice });
@@ -148,7 +162,7 @@ serve(async (req) => {
       reply_to: AGENT.email,
       subject,
       html,
-      text: renderEmailText(names, note, homes),
+      text: renderEmailText(names, note, homes, pageLink),
     });
     // The SDK reports an API refusal in `error` rather than throwing, so a
     // bounced domain or a bad key would otherwise be reported as sent.

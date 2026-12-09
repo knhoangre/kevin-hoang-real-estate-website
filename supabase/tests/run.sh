@@ -135,6 +135,15 @@ psql_file "$REPO/supabase/migrations/20261030160000_listing_sends.sql" -q 2>&1 \
 echo
 run_tests "$TESTS/listing_sends_test.sql"
 
+# The client's own page: applied ON TOP of those rows, so they stand in for the
+# messages that existed before it and must each get a key.
+echo
+echo "Applying 20261209100000_listing_send_page"
+psql_file "$REPO/supabase/migrations/20261209100000_listing_send_page.sql" -q 2>&1 \
+  | grep -v 'NOTICE.*skipping' || true
+echo
+run_tests "$TESTS/listing_send_page_test.sql"
+
 # Marketing documents and the bucket their uploaded pictures go in. The
 # migration writes policies on storage.objects, so Storage's two tables get a
 # stand-in first.

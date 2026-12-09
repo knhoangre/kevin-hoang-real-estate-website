@@ -194,6 +194,29 @@ export const NOT_COUNTED_KEY = 'kh_not_counted';
 export const gaDisableKey = (id: string) => `ga-disable-${id}`;
 
 /**
+ * Query parameters that are somebody's key, and never go to Google: the client's
+ * list on /picks?k=, the PKCE code on /auth/callback, the market email's
+ * ?confirm= and ?unsubscribe= tokens.
+ *
+ * The page_view has always been sent our redacted path with no query string at
+ * all (Analytics.tsx). But gtag's AUTOMATIC events — user_engagement, scrolls,
+ * outbound clicks — read the address bar themselves unless told otherwise, and
+ * would carry the key. So the page_location they use is SET, from the boot
+ * script and again on every route change, to the address without these. Only
+ * these: removing the whole query string would also remove utm_source, which is
+ * how GA4 says who came back from an email.
+ */
+export const SECRET_PARAMS = ['k', 'code', 'confirm', 'unsubscribe'];
+
+/** origin + path + the query string without SECRET_PARAMS. Never a hash. */
+export const safeLocation = (origin: string, path: string, search: string): string => {
+  const params = new URLSearchParams(search);
+  for (const name of SECRET_PARAMS) params.delete(name);
+  const query = params.toString();
+  return `${origin}${path}${query ? `?${query}` : ''}`;
+};
+
+/**
  * The inline script that starts gtag, as a string for <Head>.
  *
  * It decides whether this browser is counted BEFORE `gtag('config')`, so not
@@ -206,6 +229,10 @@ export const gaBootScript = (id: string): string =>
   'window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}' +
   `try{if(!/${COUNTED_HOST.source}/.test(location.hostname)||navigator.webdriver||` +
   `localStorage.getItem('${NOT_COUNTED_KEY}')==='1')window['${gaDisableKey(id)}']=true}catch(e){}` +
+  // safeLocation(), written out: SET rather than config, so the route-change
+  // effect in Analytics.tsx can replace it as the reader moves on.
+  `try{var u=new URL(location.href);${JSON.stringify(SECRET_PARAMS)}.forEach(function(p){u.searchParams.delete(p)});` +
+  `u.hash='';gtag('set',{page_location:u.toString()})}catch(e){}` +
   `gtag('js',new Date());gtag('config','${id}',{send_page_view:false});`;
 
 /** True when this browser has been marked as Kevin's. Effects only. */

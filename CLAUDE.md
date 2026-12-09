@@ -38,10 +38,11 @@ node scripts/valuation-request-check.ts # the /home-valuation request: what it m
 node scripts/contact-email-check.ts    # the contact forms' email to Kevin: where it came from, its buttons, escaping; --html out.html renders one
 node scripts/showing-reminders-check.ts # the morning showing reminders: which calendar events count, who is emailed, the message
 node scripts/send-listings-check.ts    # Send listings: what the text and email say about a home, what a paste adds
+node scripts/picks-check.ts            # a client's /picks page: each home's lines, the T's lines, what the server lets in and out
 node scripts/search-filters-check.ts   # /search's buttons: old links, which ones combine, every market status reachable, the index predicates
 node scripts/site-visitors-check.ts    # /admin/visitors' labels and sentences, and who GA4 never counts (localhost, automated browsers, Kevin's devices)
 node scripts/zh-check.mjs              # the BUILT Chinese pages (after npm run build): language tags, Maggie's name, number and address, both brokerages, nothing saying Kevin speaks Chinese
-sh supabase/tests/run.sh          # the IDX comp migrations, the saved-homes RLS, saved investment analyses, the people on a showing tour and on a sent message, the marketing documents, the showing reminders, the market email's subscribers AND who can read the CRM (needs Docker)
+sh supabase/tests/run.sh          # the IDX comp migrations, the saved-homes RLS, saved investment analyses, the people on a showing tour and on a sent message, a sent message's page for the client, the marketing documents, the showing reminders, the market email's subscribers AND who can read the CRM (needs Docker)
 sh cockroach/tests/run.sh         # the sold database: its writer and its read endpoint (needs Docker)
 ```
 
@@ -73,7 +74,7 @@ There is no test framework configured. The closest thing to one is the SEO audit
 ```bash
 docker run --rm -v "$PWD":/app -v "$HOME/.claude/skills/seo-web/scripts":/skill:ro -w /app \
   node:20-alpine node /skill/seo-audit.mjs ./dist --origin https://kevinhoang.co \
-  --private auth,admin,crm,profile,complete-profile,open-house,events,apply,rentals,saved,search,investments,market-email
+  --private auth,admin,crm,profile,complete-profile,open-house,events,apply,rentals,saved,search,investments,market-email,picks
 ```
 
 The `--private` list must match `PRIVATE_PREFIXES` in [scripts/routes.mjs](scripts/routes.mjs).
@@ -2230,6 +2231,67 @@ messages, and `node scripts/send-listings-check.ts` runs both.
   tours or listings; a page passes `build`, `send` and its `words`.
 - **The Homes and Who sections are not `AdminCard`s**, for the suggestions, which
   that card's `overflow-hidden` would cut off.
+
+#### Their own page (`/picks`)
+
+Kevin asked on 2026-12-09 for one private link instead of a link per home, a map
+with the T, buses, restaurants and highways, and a box where the client puts in
+where they need to get to (work in Boston, say) and sees how far each home is.
+Every message has a page at `/picks?k=<share_key>`. [ListingPicks](src/pages/ListingPicks.tsx)
+is the page and [PicksMap](src/components/picks/PicksMap.tsx) its map;
+[picks.ts](src/lib/picks.ts) is pure and writes every line, [picksFetch.ts](src/lib/picksFetch.ts)
+only asks; the `listing-page` function and [_shared/listingPage.ts](supabase/functions/_shared/listingPage.ts)
+are the server. `node scripts/picks-check.ts` runs both halves.
+
+- **The key is not the row's id.** `share_key` is 16 URL-safe characters (96
+  bits), the column's default from `listing_send_key()`, so every message has
+  one, those made before it included. A query parameter, not a third rewrite.
+  A default runs as whoever INSERTS, so that function is revoked from `anon`
+  only: take it from `authenticated` and every save Kevin makes fails.
+- **The table is still admin-only.** The page reads its message through
+  `listing-page` on the service role, which answers `{valid:false}` to every
+  failure alike and sends first names, the note, the homes' numbers and
+  addresses, and the places: never an email, a phone, a CRM id or the row's id.
+  `pageOf()` is a whitelist and the check asserts what leaves.
+- **Opens are counted and Kevin's are not**: `open` stamps `opened_at` and
+  `open_count` unless the caller's JWT is an admin's, so pressing Open on the
+  admin page is not a visit. The page says Kevin can see when it was opened and
+  the places added, and so does the privacy policy. Do not remove either.
+- **Places: at most three, in Massachusetts** (`PLACE_BOUNDS`, mirrored on the
+  page and checked to agree), refused whole rather than trimmed, and written
+  only through the function. The column's CHECK holds the same ceiling. The
+  `listing_send_people` trigger fires on `clients` only, so neither an open nor
+  a place files anyone in the CRM again.
+- **The text has two styles**, `style` on `preview`: `page` (the default) is one
+  short line per home and one link; `homes` is a link each, as before. The email
+  always has both the button and the cards. The admin's switch is part of
+  MessagePanel's fingerprint, so changing it throws away a text built the other way.
+- **Drive and Transit are buttons, not links.** They call `window.open`, because
+  GA4's outbound-click measurement records a link's address, and these hold the
+  client's.
+- **GA4 never sees the key.** `SECRET_PARAMS` (`k`, `code`, `confirm`,
+  `unsubscribe`) are removed from `page_location` by `gtag('set')`, in the boot
+  script and on every route change, so GA's own automatic events carry the
+  address without them. The page_view was already the bare path, on every page.
+- **Leaflet is imported inside an effect, with its stylesheet**: it touches
+  `window` on import, which crashes the prerender. The build gives it its own
+  chunk, which only this page loads. OSM tiles with the attribution, as on the
+  booklet's map.
+- **The map fits itself only once the homes' coordinates are in** (`settled`).
+  Saved places come with the page, a moment earlier, and fitting to them first
+  zoomed into somebody's workplace and then jumped out.
+- **Coordinates**: `idx_geocodes` by `addressKey()` in one read, then the MassGIS
+  locator for what it lacks (rentals, new listings). A home with neither is a
+  card with no pin.
+- **The MBTA allows 20 requests a minute without a key**, and its rate-limit
+  headers cannot be read from a browser. `picksFetch` keeps its own budget of 18
+  a minute and waits on a 429. The lines and the stations are one request each
+  and buses two per home, so about eight homes fill in in the first minute and
+  the rest after it. A free MBTA key would lift the limit if it is ever needed.
+- **Names and distances only**, the booklet's rule: no schools, no ratings,
+  nothing describing a neighbourhood.
+- **Deploy order**: the migration, then `listing-page` and `send-listings`, then
+  the site.
 
 ### Marketing documents (`/admin/marketing`)
 

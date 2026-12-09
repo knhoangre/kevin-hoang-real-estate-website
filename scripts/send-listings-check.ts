@@ -7,8 +7,10 @@
  * Node runs the TypeScript directly (type stripping, Node 23+), so this imports
  * the modules the page and the edge function run rather than copies of them.
  */
+import { pageUrl } from '../supabase/functions/_shared/listingPage.ts';
 import {
   availabilityNote,
+  isTextStyle,
   leftOutNotice,
   numbersOf,
   peopleOf,
@@ -32,6 +34,8 @@ import {
   homesFrom,
   mlsNumbersIn,
   nextPeople,
+  openedLine,
+  placesLine,
   withHomes,
   type GroupableSend,
   type SendHome,
@@ -176,6 +180,70 @@ lacks(email, 'Reply to this email or text me', 'and no longer asks them to reply
 has(email, 'Here is a home you may be interested in.', 'the sentence starts with a capital');
 has(email, 'If you would rather not get listings from me', 'there is a way to say stop');
 has(renderHtml([], null, [home(), home()]), 'Hi,<br />', 'nobody named in an email still reads properly');
+
+/* ---- One link to the client's own page (Kevin, 2026-12-09) ---------------- */
+
+const PAGE = pageUrl('Ab12Cd34Ef56Gh78');
+is(PAGE, 'https://www.kevinhoang.co/picks?k=Ab12Cd34Ef56Gh78', "the page's address is /picks with the key, and nothing else");
+
+const paged = renderText(
+  ['Tammy Nguyen'],
+  'These just came on.',
+  [
+    home(),
+    home({ mls_number: '73111111', address: '9 Oak Ave', town: 'Newton', zip: '02458', status: 'UAG', list_price: 985000 }),
+    home({ mls_number: '73222222', address: '4 Elm St', town: 'Waltham', prop_type: 'RN', list_price: 3200 }),
+  ],
+  PAGE
+);
+is(
+  paged.split('\n'),
+  [
+    'Hi Tammy, here are 3 homes you may be interested in:',
+    '',
+    'These just came on.',
+    '',
+    '170 Gore St Unit 417, Cambridge · $799,000',
+    '9 Oak Ave, Newton · $985,000 · Under agreement',
+    '4 Elm St, Waltham · $3,200/mo',
+    '',
+    "They're all on one page, with a map of the T, buses and highways:",
+    'https://www.kevinhoang.co/picks?k=Ab12Cd34Ef56Gh78',
+    '',
+    'Let me know if you would like to see any of them.',
+  ],
+  'the page text: a line per home, then one link, in the order Kevin approved'
+);
+is((paged.match(/https:\/\//g) ?? []).length, 1, 'one link, however many homes');
+lacks(paged, 'utm_', 'and no tracking on it either');
+lacks(paged, '/search/', "the homes' own links are left to the page");
+has(
+  renderText([], null, [home()], PAGE),
+  "\nIt's on its own page, with a map of the T, buses and highways:\n",
+  'one home says so in the singular'
+);
+is(
+  renderText(['Tammy Nguyen'], null, [home()]),
+  one,
+  'without a page link the text is exactly what it always was'
+);
+
+const pagedEmail = renderHtml(['Tammy Nguyen'], null, [home(), home()], PAGE);
+has(pagedEmail, 'href="https://www.kevinhoang.co/picks?k=Ab12Cd34Ef56Gh78"', 'the email links to the page');
+has(pagedEmail, 'See them all on a map', 'with a button that says what it is');
+is(
+  pagedEmail.indexOf('See them all on a map') < pagedEmail.indexOf('View this home'),
+  true,
+  'above the cards, which stay'
+);
+lacks(renderHtml(['Tammy Nguyen'], null, [home()]), '/picks', 'an email with no page link has no button');
+has(
+  renderEmailText(['Tammy Nguyen'], null, [home()], PAGE),
+  'See it on a map, with the T, buses and highways:\nhttps://www.kevinhoang.co/picks?k=Ab12Cd34Ef56Gh78',
+  "the email's plain-text part carries the link too"
+);
+is(isTextStyle('page') && isTextStyle('homes'), true, 'the two text styles are accepted');
+is(isTextStyle('all') || isTextStyle(undefined), false, 'and nothing else is');
 
 /* ---- What a stored row holds --------------------------------------------- */
 
@@ -387,6 +455,23 @@ is(draftKey([person(' Sam ', ' sam@example.com ')], [sendHome('1')], ' Hello '),
 is(draftKey([person('Sam', 'sam@example.com'), { ...person(''), id: 'b' }], [sendHome('1')], 'Hello'), key, 'nor is a spare blank row');
 is(draftKey([person('Sam', 'sam@example.com')], [sendHome('2')], 'Hello') === key, false, 'a different home is');
 is(draftKey([person('Sam', 'sam@example.com')], [sendHome('1')], 'Hi') === key, false, 'and so is a different note');
+
+/* ---- What Kevin sees about their page ---- */
+
+const stamp = (iso: string) => `at ${iso.slice(11, 16)}`;
+is(openedLine(0, null, stamp), 'Not opened yet', 'a page nobody has opened');
+is(openedLine(0, '2026-12-09T19:42:00Z', stamp), 'Not opened yet', 'a time with no count is not an open');
+is(openedLine(1, '2026-12-09T19:42:00Z', stamp), 'Opened once, at 19:42', 'once');
+is(openedLine(3, '2026-12-09T19:42:00Z', stamp), 'Opened 3 times · last at 19:42', 'three times, and the last of them');
+is(placesLine([]), null, 'no places, no line');
+is(
+  placesLine([
+    { label: 'Work', address: '55 Fruit St, Boston, MA 02114' },
+    { label: ' ', address: '1 Main St, Newton' },
+  ]),
+  'Work: 55 Fruit St, Boston, MA 02114 · 1 Main St, Newton',
+  'places as the client named them, and the address alone when they did not'
+);
 
 if (failures > 0) {
   console.error(`\n${failures} failed`);

@@ -18,6 +18,7 @@
  */
 import {
   escapeHtml,
+  formatPrice,
   listingAddressLine,
   listingCardHtml,
   listingFactsLine,
@@ -78,12 +79,58 @@ export const subjectFor = (homes: EmailListing[]): string =>
 /* -------------------------------------------------------------------------- */
 
 /**
- * Plain text and a full https:// link per home, with no tracking on it: a text
- * is read on a phone, and every character of it is visible.
+ * How the text gives the homes: 'page' is a short line per home and ONE link to
+ * the client's own page (/picks), which has the map; 'homes' is the original, a
+ * full link per home. Kevin chose the page as the default on 2026-12-09, because
+ * a text of five homes was five URLs; the other stays behind a switch.
  */
-export const renderText = (names: string[], note: string | null, homes: EmailListing[]): string => {
+export type TextStyle = 'page' | 'homes';
+
+export const isTextStyle = (value: unknown): value is TextStyle => value === 'page' || value === 'homes';
+
+/** "12 Elm St, Newton · $1,250,000 · Under agreement" — one line, no link. */
+export const shortHomeLine = (home: EmailListing): string => {
+  const unavailable = availabilityNote(home.status);
+  return [
+    [home.address, home.town].filter(Boolean).join(', ') || `MLS ${home.mls_number}`,
+    `${formatPrice(home.list_price)}${home.prop_type === 'RN' ? '/mo' : ''}`,
+    unavailable,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+};
+
+/** The line above the page's link: Kevin's words, approved with the format. */
+const pageLead = (count: number): string =>
+  count === 1
+    ? "It's on its own page, with a map of the T, buses and highways:"
+    : "They're all on one page, with a map of the T, buses and highways:";
+
+/** The email's way to the page, above the cards. */
+const pageButton = (count: number): string =>
+  count === 1 ? 'See it on a map' : 'See them all on a map';
+
+/**
+ * Plain text, with no tracking on any link: a text is read on a phone, and every
+ * character of it is visible.
+ *
+ * With `pageLink`, the homes are one line each and the link is the client's own
+ * page. Without it, each home gets its facts and its own link, as it always did.
+ */
+export const renderText = (
+  names: string[],
+  note: string | null,
+  homes: EmailListing[],
+  pageLink: string | null = null
+): string => {
   const lines: string[] = [`${hello(names)}, ${offer(homes.length)}:`];
   if (note) lines.push('', note);
+
+  if (pageLink) {
+    lines.push('', ...homes.map(shortHomeLine), '', pageLead(homes.length), pageLink);
+    lines.push('', closing(homes.length));
+    return lines.join('\n');
+  }
 
   for (const home of homes) {
     const unavailable = availabilityNote(home.status);
@@ -103,9 +150,15 @@ export const renderText = (names: string[], note: string | null, homes: EmailLis
  * The email's plain-text part, for a mail client that will not show the HTML. It
  * has to say what the HTML says, so the office and the signature come back.
  */
-export const renderEmailText = (names: string[], note: string | null, homes: EmailListing[]): string => {
+export const renderEmailText = (
+  names: string[],
+  note: string | null,
+  homes: EmailListing[],
+  pageLink: string | null = null
+): string => {
   const lines: string[] = [`${hello(names)}, ${offer(homes.length)}:`];
   if (note) lines.push('', note);
+  if (pageLink) lines.push('', `${pageButton(homes.length)}, with the T, buses and highways:`, pageLink);
 
   for (const home of homes) {
     const unavailable = availabilityNote(home.status);
@@ -128,7 +181,27 @@ export const renderEmailText = (names: string[], note: string | null, homes: Ema
 
 const P = 'font-family:Inter,Arial,Helvetica,sans-serif;font-size:15px;line-height:1.65;color:#1a1a1a;';
 
-export const renderHtml = (names: string[], note: string | null, homes: EmailListing[]): string => {
+/**
+ * The client's own page, as a champagne button above the cards — champagne on
+ * ink, like the site's dark buttons, so it does not read as one more card's
+ * "View this home".
+ */
+const pageButtonHtml = (pageLink: string, count: number): string =>
+  `<tr><td style="padding:0 0 26px 0;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+                <td bgcolor="#c5a572" style="background-color:#c5a572;">
+                  <a href="${escapeHtml(pageLink)}" style="display:inline-block;padding:13px 24px;font-family:Inter,Arial,Helvetica,sans-serif;font-size:13px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#0d0d0f;text-decoration:none;">${escapeHtml(pageButton(count))}</a>
+                </td>
+              </tr></table>
+              <div style="padding:8px 0 0 0;font-family:Inter,Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:#666666;">With the T, buses, restaurants and highways nearby.</div>
+            </td></tr>`;
+
+export const renderHtml = (
+  names: string[],
+  note: string | null,
+  homes: EmailListing[],
+  pageLink: string | null = null
+): string => {
   const cards = homes
     .map(
       (home) =>
@@ -163,6 +236,7 @@ export const renderHtml = (names: string[], note: string | null, homes: EmailLis
               } to its page on my site, with every photo and all the details.
             </td></tr>
             ${note ? `<tr><td style="padding:0 0 22px 0;${P}">${escapeHtml(note)}</td></tr>` : ''}
+            ${pageLink ? pageButtonHtml(pageLink, homes.length) : ''}
             ${cards}
             <tr><td style="padding:0 0 20px 0;${P}">
               ${escapeHtml(closing(homes.length))}<br /><br />

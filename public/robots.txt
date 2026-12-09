@@ -66,6 +66,8 @@ Disallow: /investments
 Disallow: /search
 # Confirming or stopping the monthly market email: one subscriber's token.
 Disallow: /market-email
+# The homes Kevin sent one client, with a map, behind a key in the link.
+Disallow: /picks
 
 # --- AI-usage controls ----------------------------------------------------
 #

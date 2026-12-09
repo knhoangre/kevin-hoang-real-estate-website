@@ -153,6 +153,9 @@ export const PRIVATE_PREFIXES = [
   '/search',
   // Confirming or stopping the monthly market email, by a subscriber's token.
   '/market-email',
+  // The homes Kevin sent one client, with a map: /picks?k=<key>. One client's
+  // list, of IDX listings, behind a key in the link.
+  '/picks',
 ];
 
 export const isPrivate = (path) =>
