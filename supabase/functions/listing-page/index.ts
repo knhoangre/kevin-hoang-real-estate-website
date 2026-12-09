@@ -30,6 +30,17 @@
  *   Google's terms allow keeping a place ID and nothing else. See
  *   _shared/googleMaps.ts for what each costs.
  *
+ *   map     Asked by the page before it creates a Google map, because every
+ *           map load counts against Google's free allowance: `{ ok: true }`
+ *           and counted, or `{ ok: false }` and the page draws its free map.
+ *
+ * NOTHING IS ASKED OF GOOGLE WITHOUT A YES FROM google_take() (Kevin,
+ * 2026-12-09: "I want to make sure that I don't pay"). The database counts every
+ * map load, restaurant page and travel time before it happens and says no past
+ * 90% of the month's free amount, or a quarter of that in a day. A no is
+ * `exhausted: true`, and the page falls back to what is free, exactly as it does
+ * when Google is not set up at all. A counter that cannot be reached is a no.
+ *
  * Every unusable key — malformed, unknown, a message since deleted — gets the
  * identical `{ valid: false }`, so this cannot be used to tell them apart.
  *
@@ -37,9 +48,18 @@
  * sends the anon key (or a signed-in visitor's session) as the bearer.
  */
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.38.4';
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.38.4';
 import { cleanHomePoints, cleanPlaces, homesOf, isShareKey, pageOf, placesOf } from '../_shared/listingPage.ts';
-import { countRestaurants, nextRushHour, routeMatrix, type Trip } from '../_shared/googleMaps.ts';
+import {
+  countRestaurants,
+  diningUnits,
+  matrixSku,
+  matrixUnits,
+  nextRushHour,
+  routeMatrix,
+  type GoogleSku,
+  type Trip,
+} from '../_shared/googleMaps.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -55,13 +75,30 @@ const json = (body: unknown, status = 200) =>
 /** The one refusal. Callers cannot tell these cases apart, and that is the point. */
 const INVALID = { valid: false } as const;
 
+type Db = SupabaseClient;
+
+/**
+ * Room in this month's and today's free allowance for exactly `units` of one
+ * kind: true and counted, or false. An error is a false, because the one
+ * outcome this exists to prevent is asking Google without having been told yes.
+ */
+const take = async (db: Db, sku: GoogleSku, units: number): Promise<boolean> => {
+  if (units < 1) return true;
+  const { data, error } = await db.rpc('google_take', { p_sku: sku, p_units: units });
+  if (error) {
+    console.error('The Google allowance could not be checked:', error.message);
+    return false;
+  }
+  return data === true;
+};
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
 
   try {
     const { action, key, places, homes } = await req.json();
 
-    if (action !== 'open' && action !== 'places' && action !== 'dining' && action !== 'commute') {
+    if (action !== 'open' && action !== 'places' && action !== 'dining' && action !== 'commute' && action !== 'map') {
       return json({ error: 'Unknown action' }, 400);
     }
     if (!isShareKey(key)) return json(INVALID);
@@ -96,6 +133,17 @@ serve(async (req) => {
       return json({ valid: true, places: placesOf(data.places) });
     }
 
+    // ---- map ----------------------------------------------------------------
+    if (action === 'map') {
+      const { data: row, error } = await admin.from('listing_sends').select('id').eq('share_key', key).maybeSingle();
+      if (error) {
+        console.error('Could not read the message:', error.message);
+        return json({ error: 'This could not be loaded.' }, 500);
+      }
+      if (!row) return json(INVALID);
+      return json({ valid: true, ok: await take(admin, 'maps', 1) });
+    }
+
     // ---- dining / commute ---------------------------------------------------
     if (action === 'dining' || action === 'commute') {
       const { data: row, error } = await admin
@@ -119,6 +167,9 @@ serve(async (req) => {
       if (!googleKey) return json({ valid: true, configured: false });
 
       if (action === 'dining') {
+        if (!(await take(admin, 'places_text', diningUnits(points.length)))) {
+          return json({ valid: true, configured: true, exhausted: true });
+        }
         // One home failing (a quota, a timeout) leaves its count out, not the rest.
         const counts = await Promise.allSettled(points.map((p) => countRestaurants(googleKey, p)));
         const dining: Record<string, number> = {};
@@ -132,9 +183,18 @@ serve(async (req) => {
       const saved = placesOf(row.places);
       if (saved.length === 0) return json({ valid: true, configured: true, trips: {} });
       const departAt = nextRushHour(new Date());
+      // Each mode is its own allowance: drive times running out still leaves
+      // transit times, and the reverse.
+      const units = matrixUnits(points.length, saved.length);
+      const [canDrive, canTransit] = [
+        await take(admin, matrixSku('drive'), units),
+        await take(admin, matrixSku('transit'), units),
+      ];
+      if (!canDrive && !canTransit) return json({ valid: true, configured: true, exhausted: true });
+      // A mode with no allowance left is not asked, and its times are blank.
       const [drive, transit] = await Promise.allSettled([
-        routeMatrix(googleKey, points, saved, 'drive', departAt),
-        routeMatrix(googleKey, points, saved, 'transit', departAt),
+        canDrive ? routeMatrix(googleKey, points, saved, 'drive', departAt) : Promise.resolve(null),
+        canTransit ? routeMatrix(googleKey, points, saved, 'transit', departAt) : Promise.resolve(null),
       ]);
       for (const result of [drive, transit]) {
         if (result.status === 'rejected') {
@@ -145,14 +205,17 @@ serve(async (req) => {
       const trips: Record<string, { drive: Trip | null; transit: Trip | null }[]> = {};
       points.forEach((p, i) => {
         trips[p.mls] = saved.map((_, j) => ({
-          drive: drive.status === 'fulfilled' ? drive.value[i][j] : null,
-          transit: transit.status === 'fulfilled' ? transit.value[i][j] : null,
+          drive: drive.status === 'fulfilled' && drive.value ? drive.value[i][j] : null,
+          transit: transit.status === 'fulfilled' && transit.value ? transit.value[i][j] : null,
         }));
       });
       return json({
         valid: true,
         configured: true,
         departAt: departAt.toISOString(),
+        // A mode left out for want of allowance, so the page does not read its
+        // blanks as "no route".
+        asked: { drive: canDrive, transit: canTransit },
         // Which places these are for, so a page whose places changed since it
         // asked does not put Work's times under School.
         places: saved.map((p) => `${p.lat},${p.lon}`),

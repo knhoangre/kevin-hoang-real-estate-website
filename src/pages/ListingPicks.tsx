@@ -54,6 +54,7 @@ import {
   fetchDining,
   fetchExits,
   fetchGoogleDining,
+  reserveGoogleMap,
   fetchRailPlatforms,
   fetchTransitLines,
   fetchTrips,
@@ -186,7 +187,8 @@ interface PageCopy {
   mapNoteGoogle: (departAt: string | null) => string;
   linesFailed: string;
   sources: string;
-  sourcesGoogle: string;
+  /** With the restaurants from Google, or from OpenStreetMap when this month's free Google lookups are spent. */
+  sourcesGoogle: (diningFromGoogle: boolean) => string;
   kevinSees: string;
 }
 
@@ -280,8 +282,12 @@ const COPY: Record<Lang, PageCopy> = {
     linesFailed: ' The T’s lines could not be loaded just now.',
     sources:
       'Distances are straight-line from each home. Nearby places: stations and buses from the MBTA, highway exits from MassDOT through MassGIS, restaurants and cafés from OpenStreetMap, which anyone can edit and may be out of date. Map © OpenStreetMap contributors.',
-    sourcesGoogle:
-      'Map, restaurants and travel times from Google. Stations and buses from the MBTA, highway exits from MassDOT through MassGIS. A distance without a time is in a straight line.',
+    sourcesGoogle: (diningFromGoogle) =>
+      `${
+        diningFromGoogle
+          ? 'Map, restaurants and travel times from Google.'
+          : 'Map and travel times from Google; restaurants and cafés from OpenStreetMap, which anyone can edit and may be out of date.'
+      } Stations and buses from the MBTA, highway exits from MassDOT through MassGIS. A distance without a time is in a straight line.`,
     kevinSees: 'Kevin can see when this page was opened and the places you add.',
   },
   vi: {
@@ -361,8 +367,12 @@ const COPY: Record<Lang, PageCopy> = {
     linesFailed: ' Hiện chưa tải được các tuyến tàu T.',
     sources:
       'Khoảng cách tính theo đường chim bay từ mỗi căn nhà. Các địa điểm gần đó: trạm tàu và xe buýt theo MBTA, lối ra xa lộ theo MassDOT qua MassGIS, nhà hàng và quán cà phê theo OpenStreetMap, nơi ai cũng sửa được và có thể chưa cập nhật. Bản đồ © OpenStreetMap contributors.',
-    sourcesGoogle:
-      'Bản đồ, nhà hàng và thời gian đi lại theo Google. Trạm tàu và xe buýt theo MBTA, lối ra xa lộ theo MassDOT qua MassGIS. Khoảng cách không kèm thời gian là tính theo đường chim bay.',
+    sourcesGoogle: (diningFromGoogle) =>
+      `${
+        diningFromGoogle
+          ? 'Bản đồ, nhà hàng và thời gian đi lại theo Google.'
+          : 'Bản đồ và thời gian đi lại theo Google; nhà hàng và quán cà phê theo OpenStreetMap, nơi ai cũng sửa được và có thể chưa cập nhật.'
+      } Trạm tàu và xe buýt theo MBTA, lối ra xa lộ theo MassDOT qua MassGIS. Khoảng cách không kèm thời gian là tính theo đường chim bay.`,
     kevinSees: 'Kevin có thể thấy trang này được mở lúc nào và những nơi anh/chị thêm vào.',
   },
 };
@@ -677,9 +687,14 @@ const ListingPicks = () => {
   const copy = COPY[lang];
   const words = CARD_WORDS[lang];
 
-  // Google's map when the site has a key and it has not failed this visit.
+  // Google's map when the site has a key and it has not failed this visit. A map
+  // the server's counter refused (this month's free map loads spent) is a
+  // failure like any other: the free map, and the free sources beside it.
   const [googleFailed, setGoogleFailed] = useState(false);
   const google = SITE.googleMapsKey !== '' && !googleFailed;
+  // Google's restaurants and times only once its map is actually on the page:
+  // its terms allow them nowhere else, and a refused map must ask for neither.
+  const [googleUp, setGoogleUp] = useState(false);
 
   const numbers = useMemo(() => (picks?.homes ?? []).map((h) => h.mlsNumber), [picks]);
   const live = useQuery({
@@ -746,10 +761,11 @@ const ListingPicks = () => {
   const googleDining = useQuery({
     queryKey: ['picks-gdining', key, homesSig],
     queryFn: () => fetchGoogleDining(key, homesAt),
-    enabled: google && homesAt.length > 0,
+    enabled: google && googleUp && homesAt.length > 0,
     ...FOR_THE_VISIT,
   });
-  // The server has no Google key yet, or Google did not answer: OpenStreetMap's restaurants instead.
+  // The server has no Google key yet, this month's free lookups are spent, or
+  // Google did not answer: OpenStreetMap's restaurants instead.
   const googleDiningUp = google && googleDining.isSuccess && googleDining.data !== null;
   const photonDining = !google || googleDining.isError || (googleDining.isSuccess && googleDining.data === null);
 
@@ -844,11 +860,11 @@ const ListingPicks = () => {
   const tripsQuery = useQuery({
     queryKey: ['picks-trips', key, homesSig, placesSig],
     queryFn: () => fetchTrips(key, homesAt, places),
-    enabled: google && !saving && places.length > 0 && homesAt.length > 0,
+    enabled: google && googleUp && !saving && places.length > 0 && homesAt.length > 0,
     ...FOR_THE_VISIT,
   });
   const trips = google && tripsQuery.isSuccess && tripsQuery.data ? tripsQuery.data.trips : null;
-  const tripsPending = google && places.length > 0 && (saving || tripsQuery.fetchStatus === 'fetching');
+  const tripsPending = google && places.length > 0 && (saving || !googleUp || tripsQuery.fetchStatus === 'fetching');
 
   const [sortBy, setSortBy] = useState<number | null>(null);
   useEffect(() => {
@@ -1007,6 +1023,8 @@ const ListingPicks = () => {
                   selected={selected}
                   focus={focus}
                   onSelect={pickFromMap}
+                  reserve={() => reserveGoogleMap(key)}
+                  onReady={() => setGoogleUp(true)}
                   onFail={() => setGoogleFailed(true)}
                   label={copy.mapLabel}
                   className={mapClass}
@@ -1116,7 +1134,7 @@ const ListingPicks = () => {
                       stationsFailed={platformsQuery.isError}
                       platforms={platformsQuery.data ?? []}
                       googleDining={googleDiningUp ? googleDining.data?.get(row.mls) ?? null : undefined}
-                      googleDiningWaiting={google && googleDining.fetchStatus === 'fetching'}
+                      googleDiningWaiting={google && (!googleUp || googleDining.fetchStatus === 'fetching')}
                       trips={trips ? trips[row.mls] ?? [] : undefined}
                       tripsPending={tripsPending}
                     />
@@ -1140,7 +1158,7 @@ const ListingPicks = () => {
         </div>
 
         <div className="mt-12 space-y-2 border-t border-gray-200 pt-6 text-xs leading-relaxed text-gray-500">
-          <p>{google ? copy.sourcesGoogle : copy.sources}</p>
+          <p>{google ? copy.sourcesGoogle(!photonDining) : copy.sources}</p>
           <p>{copy.kevinSees}</p>
         </div>
         <IdxDisclosure className="mt-6" />

@@ -290,14 +290,31 @@ export interface HomeAt {
 export { GOOGLE_HOMES_MAX };
 
 /**
+ * Asked before the page creates a Google map: every map load counts against
+ * Google's free allowance, and the server's counter says whether this one fits
+ * (Kevin, 2026-12-09: "I want to make sure that I don't pay"). False — and the
+ * page draws its free map — for a no, a dead link, or no answer at all: asking
+ * Google without a yes is the one thing this exists to prevent.
+ */
+export const reserveGoogleMap = async (key: string): Promise<boolean> => {
+  try {
+    const answer = await call({ action: 'map', key });
+    return answer?.ok === true;
+  } catch {
+    return false;
+  }
+};
+
+/**
  * How many restaurants Google lists around each home, by MLS number. Null when
- * the server has no Google key yet; a home Google could not count is simply
- * absent. Asked only while the Google map is on the page (Google's terms).
+ * the server has no Google key yet, or this month's free lookups are spent; a
+ * home Google could not count is simply absent. Asked only while the Google map
+ * is on the page (Google's terms).
  */
 export const fetchGoogleDining = async (key: string, homes: HomeAt[]): Promise<Map<string, number> | null> => {
   const answer = await call({ action: 'dining', key, homes: homes.slice(0, GOOGLE_HOMES_MAX) });
   if (!answer) throw new Error('This page could not be loaded.');
-  if (answer.configured !== true) return null;
+  if (answer.configured !== true || answer.exhausted === true) return null;
   const out = new Map<string, number>();
   const counts = answer.dining && typeof answer.dining === 'object' ? (answer.dining as Record<string, unknown>) : {};
   for (const [mls, n] of Object.entries(counts)) {
@@ -309,7 +326,9 @@ export const fetchGoogleDining = async (key: string, homes: HomeAt[]): Promise<M
 /**
  * Each home's rush-hour drive and transit time to each saved place, by MLS
  * number, in the order of `places`. Null when the server has no Google key yet,
- * or when its answer is for a different set of places than the page now has.
+ * when this month's free travel times are spent, or when its answer is for a
+ * different set of places than the page now has. A mode whose own allowance is
+ * spent comes back blank while the other still has its times.
  */
 export const fetchTrips = async (
   key: string,
@@ -318,7 +337,7 @@ export const fetchTrips = async (
 ): Promise<{ trips: Record<string, (TripPair | null)[]>; departAt: string | null } | null> => {
   const answer = await call({ action: 'commute', key, homes: homes.slice(0, GOOGLE_HOMES_MAX) });
   if (!answer) throw new Error('This page could not be loaded.');
-  if (answer.configured !== true) return null;
+  if (answer.configured !== true || answer.exhausted === true) return null;
   const trips = tripsFor(answer, places);
   if (!trips) return null;
   return { trips, departAt: typeof answer.departAt === 'string' ? answer.departAt : null };

@@ -152,6 +152,14 @@ psql_file "$REPO/supabase/migrations/20261210100000_listing_send_language.sql" -
 echo
 run_tests "$TESTS/listing_send_language_test.sql"
 
+# The counter that keeps /picks inside Google's free allowance.
+echo
+echo "Applying 20261211100000_google_usage"
+psql_file "$REPO/supabase/migrations/20261211100000_google_usage.sql" -q 2>&1 \
+  | grep -v 'NOTICE.*skipping' || true
+echo
+run_tests "$TESTS/google_usage_test.sql"
+
 # Marketing documents and the bucket their uploaded pictures go in. The
 # migration writes policies on storage.objects, so Storage's two tables get a
 # stand-in first.

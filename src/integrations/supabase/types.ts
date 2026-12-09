@@ -662,6 +662,25 @@ export type Database = {
           },
         ]
       }
+      google_usage: {
+        Row: {
+          day: string
+          sku: string
+          used: number
+        }
+        ComputedFields: never
+        Insert: {
+          day: string
+          sku: string
+          used?: number
+        }
+        Update: {
+          day?: string
+          sku?: string
+          used?: number
+        }
+        Relationships: []
+      }
       handyman_allowed_emails: {
         Row: {
           created_at: string
@@ -2920,6 +2939,26 @@ export type Database = {
           p_tag_color?: string
         }
         Returns: number
+      }
+      google_day: { Args: { p_at: string }; Returns: string }
+      google_day_cap: { Args: { p_sku: string }; Returns: number }
+      google_free: { Args: { p_sku: string }; Returns: number }
+      google_month_cap: { Args: { p_sku: string }; Returns: number }
+      google_take: {
+        Args: { p_sku: string; p_units: number }
+        Returns: boolean
+      }
+      google_usage_now: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          day_cap: number
+          free_month: number
+          month_cap: number
+          resets_on: string
+          sku: string
+          used_month: number
+          used_today: number
+        }[]
       }
       handyman_is_owner: { Args: Record<PropertyKey, never>; Returns: boolean }
       handyman_next_document_number: {

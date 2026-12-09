@@ -42,6 +42,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Check, ChevronRight, Copy, ExternalLink, Loader2, Map as MapIcon, Plus, Search, Trash2 } from 'lucide-react';
 import AdminShell, { ADMIN_BUTTON, AdminCard, adminActionClass } from '@/components/AdminShell';
 import AdminList from '@/components/admin/AdminList';
+import GoogleAllowance from '@/components/admin/GoogleAllowance';
 import ListingFinder from '@/components/admin/ListingFinder';
 import ListingLookup from '@/components/admin/ListingLookup';
 import MessagePanel, { type MessageWords } from '@/components/admin/MessagePanel';
@@ -93,6 +94,7 @@ import { BLANK_CRITERIA, criteriaLine, isBlankCriteria, type FinderCriteria } fr
 import { formatPrice } from '@/lib/listings';
 import { listingPath } from '@/lib/listingUrl';
 import { picksUrl, type Lang } from '@/lib/picks';
+import { SITE } from '@/lib/siteConfig';
 import {
   blankPerson,
   draftOf,
@@ -924,6 +926,14 @@ export default function AdminSendListings() {
               </AdminCard>
             </section>
           )
+        )}
+
+        {/* Google's free allowance, once the site uses Google at all. */}
+        {SITE.googleMapsKey !== '' && (
+          <section>
+            <h2 className={SECTION_HEADING}>Google this month</h2>
+            <GoogleAllowance />
+          </section>
         )}
       </div>
     </AdminShell>

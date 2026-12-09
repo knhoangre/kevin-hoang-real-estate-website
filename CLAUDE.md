@@ -42,7 +42,7 @@ node scripts/picks-check.ts            # a client's /picks page: each home's lin
 node scripts/search-filters-check.ts   # /search's buttons: old links, which ones combine, every market status reachable, the index predicates
 node scripts/site-visitors-check.ts    # /admin/visitors' labels and sentences, and who GA4 never counts (localhost, automated browsers, Kevin's devices)
 node scripts/zh-check.mjs              # the BUILT Chinese pages (after npm run build): language tags, Maggie's name, number and address, both brokerages, nothing saying Kevin speaks Chinese
-sh supabase/tests/run.sh          # the IDX comp migrations, the saved-homes RLS, saved investment analyses, the people on a showing tour and on a sent message, a sent message's page for the client, the marketing documents, the showing reminders, the market email's subscribers AND who can read the CRM (needs Docker)
+sh supabase/tests/run.sh          # the IDX comp migrations, the saved-homes RLS, saved investment analyses, the people on a showing tour and on a sent message, a sent message's page for the client, the Google allowance counter, the marketing documents, the showing reminders, the market email's subscribers AND who can read the CRM (needs Docker)
 sh cockroach/tests/run.sh         # the sold database: its writer and its read endpoint (needs Docker)
 ```
 
@@ -2325,9 +2325,43 @@ are the server. `node scripts/picks-check.ts` runs both halves.
     secret; without it both actions answer `{configured: false}`.
   With the key empty the Google branch is not in the build at all; that is how
   the site shipped on 2026-12-09.
+- **Nothing asks Google without a yes from the database's counter, so Kevin
+  cannot be charged** (`google_take()`, `20261211100000_google_usage`; he asked
+  on 2026-12-09 for something that "doesn't go over the limit"). It counts each
+  kind by Google's billing unit — a map load, a page of restaurant IDs, a
+  matrix element (home × place) — BEFORE the request, and says no past 90% of
+  the month's free amount or a quarter of that in one day. Days and months
+  are Pacific, because Google's are. The page asks `listing-page`'s `map` action
+  before it fetches Google's script, once per map created; a no is the free map
+  and the free sources, exactly like a failed key. `dining` and `commute` take
+  their units first and answer `exhausted: true` on a no; a mode refused alone
+  is left blank and marked `asked: {transit: false}`, so its blank is not
+  written as "no transit route". A counter that cannot be reached is a no.
+  - **The free amounts are in the SQL, `google_free()`**, from Google's price
+    list on 2026-12-09: map loads 10,000 (Dynamic Maps, Essentials), drive times
+    with traffic 5,000 (Route Matrix Pro: TRAFFIC_AWARE is what makes it Pro),
+    transit 10,000 (Essentials), restaurant IDs unlimited but held to 5,000 in
+    case Google ever bills them as Pro. If Google's prices change, change them
+    there.
+  - **`google_take` is service-role only**, revoked from anon and authenticated
+    by name: with the public key one loop would spend the month and switch
+    Google off for every client. `google_usage_now()` is the admin's read, shown
+    as "Google this month" at the foot of `/admin/send-listings` once the key
+    is set ([googleAllowance.ts](src/lib/googleAllowance.ts) writes its lines).
+  - **Unused allowance is not "spent" at the end of the month, and must not
+    be.** Kevin asked whether leftover requests should be used up. They should
+    not: Google's terms forbid pre-fetching and keeping these results, so the
+    requests would produce nothing the site may keep, and a free amount left
+    unused costs nothing. What the monthly counter does instead is let a quiet
+    day's share go to any later day of the month, up to the daily quarter.
+  - **The browser key is public, so Google's own daily quota on the Maps
+    JavaScript API (about 320 a day) stays the outer lock** against anyone using
+    it from outside the site. The server key never leaves the function.
 - **Deploy order**: the migration, then `listing-page` and `send-listings`, then
   the site. `20261210100000_listing_send_language` (language and the saved
-  search) went first, the same way.
+  search) and `20261211100000_google_usage` (the counter) went first, the same
+  way: the site's `map` call needs the function, and the function's counter
+  needs the migration.
 
 #### Finding homes for a client (the search on `/admin/send-listings`)
 

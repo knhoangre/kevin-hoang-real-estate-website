@@ -42,6 +42,14 @@ interface Props {
   selected: string | null;
   focus: { mls: string } | null;
   onSelect: (mls: string) => void;
+  /**
+   * Asked before every map this component creates: each is a map load against
+   * Google's free allowance, and the server's counter decides whether it fits.
+   * False is the same as a failure: the page draws its free map instead.
+   */
+  reserve: () => Promise<boolean>;
+  /** The map is up. Google's restaurants and times may be asked for from now. */
+  onReady: () => void;
   onFail: () => void;
   label: string;
   className?: string;
@@ -120,6 +128,8 @@ const GooglePicksMap = ({
   selected,
   focus,
   onSelect,
+  reserve,
+  onReady,
   onFail,
   label,
   className = '',
@@ -135,12 +145,21 @@ const GooglePicksMap = ({
   select.current = onSelect;
   const failed = useRef(onFail);
   failed.current = onFail;
+  const up = useRef(onReady);
+  up.current = onReady;
 
   // The script, the library and the map: once, after mount.
   useEffect(() => {
     let cancelled = false;
     const off = onGoogleMapsFailure(() => failed.current());
     (async () => {
+      // Counted before the script is even fetched, and once per map: a page
+      // left and come back to creates a second map, and asks again.
+      if (!(await reserve())) {
+        if (!cancelled) failed.current();
+        return;
+      }
+      if (cancelled) return;
       const g = await loadGoogleMaps(apiKey, lang);
       const { Map, OverlayView, TransitLayer } = (await g.maps.importLibrary('maps')) as google.maps.MapsLibrary;
       if (cancelled || !box.current || map.current) return;
@@ -161,6 +180,7 @@ const GooglePicksMap = ({
       if (layers.transit) transit.current.setMap(map.current);
       Pin.current = makePinClass(OverlayView);
       setReady(true);
+      up.current();
     })().catch(() => failed.current());
     return () => {
       cancelled = true;

@@ -242,6 +242,11 @@ export interface Trip {
 export interface TripPair {
   drive: Trip | null;
   transit: Trip | null;
+  /**
+   * False when transit was not asked because this month's free transit times
+   * were spent: a blank then means "not looked up", never "no route".
+   */
+  transitAsked?: boolean;
 }
 
 /** "38 min", "1 hr 5 min" ("38 phút", "1 giờ 5 phút"). */
@@ -263,7 +268,7 @@ export const tripLine = (pair: TripPair | null | undefined, lang: Lang = 'en'): 
   if (pair.drive) parts.push(`${minutesText(pair.drive.minutes, lang)} ${lang === 'vi' ? 'lái xe' : 'drive'}`);
   if (pair.transit) {
     parts.push(`${minutesText(pair.transit.minutes, lang)} ${lang === 'vi' ? 'đi tàu/xe buýt' : 'by transit'}`);
-  } else if (pair.drive) {
+  } else if (pair.drive && pair.transitAsked !== false) {
     parts.push(lang === 'vi' ? 'không có tuyến tàu/xe buýt' : 'no transit route');
   }
   if (pair.drive?.miles !== null && pair.drive?.miles !== undefined) {
@@ -284,7 +289,7 @@ export const placeSignature = (places: Pick<ClientPlace, 'lat' | 'lon'>[]): stri
 
 /** The server's answer to `commute`, read defensively, or null when it is not for these places. */
 export const tripsFor = (
-  answer: { places?: unknown; trips?: unknown },
+  answer: { places?: unknown; trips?: unknown; asked?: unknown },
   places: Pick<ClientPlace, 'lat' | 'lon'>[]
 ): Record<string, (TripPair | null)[]> | null => {
   const want = placeSignature(places);
@@ -297,6 +302,10 @@ export const tripsFor = (
     if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes < 0) return null;
     return { minutes, miles: typeof miles === 'number' && Number.isFinite(miles) ? miles : null };
   };
+  // Which modes the server asked Google for: one whose free allowance was spent
+  // is left out, and its blanks must not read as "no route".
+  const asked = answer.asked && typeof answer.asked === 'object' ? (answer.asked as Record<string, unknown>) : {};
+  const transitAsked = asked.transit !== false;
   const out: Record<string, (TripPair | null)[]> = {};
   for (const [mls, list] of Object.entries(answer.trips as Record<string, unknown>)) {
     if (!Array.isArray(list)) continue;
@@ -304,7 +313,8 @@ export const tripsFor = (
       const entry = list[j];
       if (!entry || typeof entry !== 'object') return null;
       const { drive, transit } = entry as Record<string, unknown>;
-      const pair = { drive: trip(drive), transit: trip(transit) };
+      const pair: TripPair = { drive: trip(drive), transit: trip(transit) };
+      if (!transitAsked) pair.transitAsked = false;
       return pair.drive || pair.transit ? pair : null;
     });
   }

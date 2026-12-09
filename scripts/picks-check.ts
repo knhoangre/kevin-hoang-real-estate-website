@@ -62,11 +62,15 @@ import {
 import {
   DINING_MAX as SERVER_DINING_MAX,
   diningBox,
+  diningUnits,
   matrixBody,
+  matrixSku,
+  matrixUnits,
   nextRushHour,
   tripsFrom,
 } from '../supabase/functions/_shared/googleMaps.ts';
 import { CARD_STATUSES_VI } from '../src/lib/cardWordsVi.ts';
+import { allowanceLines, resetLine, stoppedText } from '../src/lib/googleAllowance.ts';
 import { statusLabel } from '../supabase/functions/_shared/listingEmail.ts';
 
 let failures = 0;
@@ -403,6 +407,19 @@ is(tripsFor(answer, [school, work]), null, 'times for Work are never put under S
 is(tripsFor(answer, [work]), null, 'nor kept after a place is removed');
 is(tripsFor({ trips: {} }, [work]), null, 'and an answer that does not say which places it is for is not used');
 
+// This month's free transit times spent: drive times only, and no "no route".
+const driveOnly = tripsFor(
+  { places: placeSignature([work]), asked: { drive: true, transit: false }, trips: { A: [{ drive: { minutes: 30, miles: 9 }, transit: null }] } },
+  [work]
+);
+is(driveOnly?.A[0]?.transitAsked, false, 'a mode the server did not ask is marked as not asked');
+is(tripLine(driveOnly?.A[0]), '30 min drive · 9.0 mi by road', 'and its blank is not called "no transit route"');
+is(
+  tripLine(tripsFor({ places: placeSignature([work]), asked: { drive: true, transit: true }, trips: { A: [{ drive: { minutes: 30, miles: 9 }, transit: null }] } }, [work])?.A[0]),
+  '30 min drive · no transit route · 9.0 mi by road',
+  'while a transit time asked for and not found still says so'
+);
+
 const rowsAt = [
   { mls: 'far', point: off(5, 5) },
   { mls: 'none', point: null },
@@ -466,6 +483,15 @@ const transit = matrixBody([HOME], [work], 'transit', departAt);
 is([drive.travelMode, drive.routingPreference], ['DRIVE', 'TRAFFIC_AWARE'], 'the drive is asked with traffic');
 is([transit.travelMode, 'routingPreference' in transit], ['TRANSIT', false], 'transit without (it takes none)');
 is(drive.departureTime, '2026-12-14T13:00:00.000Z', 'both leave at the rush hour');
+
+/* ---- Google: what each request is counted as ----------------------------- */
+// The database's counter (google_take) holds the limits; these are what is
+// asked of it, and they must be what Google bills, or the count runs short.
+is([matrixSku('drive'), matrixSku('transit')], ['matrix_pro', 'matrix_essentials'],
+  'a drive with traffic counts as Pro, transit as Essentials');
+is(matrixUnits(8, 3), 24, 'a matrix counts every home times every place, as Google bills it');
+is(diningUnits(20), 60, 'restaurants: all three pages of every home are counted before asking');
+is(diningUnits(1) * 20, SERVER_DINING_MAX, 'which is exactly the most the count reads');
 is(
   drive.origins[0].waypoint.location.latLng,
   { latitude: HOME.lat, longitude: HOME.lon },
@@ -504,6 +530,27 @@ is(pageOf(langRow).language, 'en', 'and so is a message from before there was a 
 for (const [code, words] of Object.entries(CARD_STATUSES_VI)) {
   is(words, statusLabel(code, 'vi'), `the card on the page and Kevin's text call ${code} the same in Vietnamese`);
 }
+
+/* ---- Google this month, on Kevin's page --------------------------------- */
+
+const usage = [
+  { sku: 'matrix_pro', used_month: 4500, used_today: 40, month_cap: 4500, day_cap: 1125, free_month: 5000, resets_on: '2027-01-01' },
+  { sku: 'maps', used_month: 1234, used_today: 2250, month_cap: 9000, day_cap: 2250, free_month: 10000, resets_on: '2027-01-01' },
+  { sku: 'places_text', used_month: 0, used_today: 0, month_cap: 4500, day_cap: 1125, free_month: 5000, resets_on: '2027-01-01' },
+  { sku: 'matrix_essentials', used_month: 90, used_today: 9, month_cap: 9000, day_cap: 2250, free_month: 10000, resets_on: '2027-01-01' },
+  { sku: 'geocode', used_month: 1, used_today: 1, month_cap: 10, day_cap: 2, free_month: 10, resets_on: '2027-01-01' },
+];
+const allowance = allowanceLines(usage);
+is(allowance.map((l) => l.label), ['Map loads', 'Restaurant lookups', 'Drive times', 'Transit times'],
+  'the four kinds in the page\'s order, whatever order they come in, and nothing it does not know');
+is([allowance[0].month, allowance[0].today], ['1,234 of 9,000 this month', '2,250 of 2,250 today'], 'counts against the site\'s own limits');
+is(allowance.map((l) => l.stopped), ['day', null, 'month', null], 'a limit reached says which one');
+is(allowance.map((l) => l.percent), [14, 0, 100, 1], 'and how far through the month, for the bar');
+is(stoppedText('month'), 'Used up for this month: pages use the free version.', 'a spent month says the pages fall back');
+is(stoppedText(null), null, 'and nothing is said while there is room');
+is(resetLine('2027-01-01'), 'Starts again January 1, at midnight Pacific time, when Google’s own month starts.',
+  'the month starts again on Google\'s clock, the date as written');
+is(resetLine('soon'), null, 'and a date it cannot read is left out');
 
 if (failures > 0) {
   console.error(`\n${failures} failed.`);

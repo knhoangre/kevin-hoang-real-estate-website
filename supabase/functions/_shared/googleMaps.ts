@@ -102,6 +102,37 @@ export const nextRushHour = (now: Date): Date => {
 };
 
 /* -------------------------------------------------------------------------- */
+/* What is counted                                                             */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The four things of Google's the page uses, as the database's counter names
+ * them (google_take() in 20261211100000_google_usage, which holds the limits:
+ * 90% of each free amount a month, a quarter of that a day). Every request made
+ * with the server key is asked for there first, in exactly the units Google
+ * bills, and is not made if the answer is no.
+ */
+export type GoogleSku = 'maps' | 'places_text' | 'matrix_pro' | 'matrix_essentials';
+
+/**
+ * A drive time with traffic is Compute Route Matrix PRO (the TRAFFIC_AWARE
+ * routing preference is what makes it Pro); transit names no preference, so it
+ * is Essentials.
+ */
+export const matrixSku = (mode: Mode): GoogleSku => (mode === 'drive' ? 'matrix_pro' : 'matrix_essentials');
+
+/** A matrix is billed per element: every home times every place. */
+export const matrixUnits = (homes: number, places: number): number => homes * places;
+
+/**
+ * The restaurant count asks one page of twenty at a time, up to three pages a
+ * home, and each page is a request. All three are asked for up front, so a
+ * count is never cut short at forty when a fourth page's worth of restaurants
+ * is there: a home with fewer simply uses fewer than it was granted.
+ */
+export const diningUnits = (homes: number): number => homes * (DINING_MAX / 20);
+
+/* -------------------------------------------------------------------------- */
 /* Restaurants                                                                 */
 /* -------------------------------------------------------------------------- */
 
