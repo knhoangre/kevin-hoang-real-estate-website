@@ -7,7 +7,8 @@ import type { MessagePreview } from '@/components/admin/MessagePanel';
 import { supabase } from '@/integrations/supabase/client';
 import type { Database, Json } from '@/integrations/supabase/types';
 import { homesFrom, type SendHome, type TextStyle } from '@/lib/listingSend';
-import { placesFrom, type ClientPlace } from '@/lib/picks';
+import { criteriaFrom, type FinderCriteria } from '@/lib/listingFinder';
+import { isLang, placesFrom, type ClientPlace, type Lang } from '@/lib/picks';
 import {
   functionMessage,
   isBlankPerson,
@@ -35,12 +36,19 @@ export interface ListingSend {
   openCount: number;
   /** Where the client said they need to get to, on their page. */
   places: ClientPlace[];
+  /** What the text, the email and their page are written in. */
+  language: Lang;
+  /** What the client is looking for, as Kevin last searched it. Null if he never has. */
+  criteria: FinderCriteria | null;
 }
 
 export interface SendDraft {
   people: PersonDraft[];
   homes: SendHome[];
   note: string;
+  language: Lang;
+  /** Saved with the message when there is one; left alone when not given. */
+  criteria?: FinderCriteria | null;
 }
 
 const toSend = (row: SendRow): ListingSend => ({
@@ -54,6 +62,8 @@ const toSend = (row: SendRow): ListingSend => ({
   openedAt: row.opened_at,
   openCount: row.open_count,
   places: placesFrom(row.places),
+  language: isLang(row.language) ? row.language : 'en',
+  criteria: row.criteria ? criteriaFrom(row.criteria) : null,
 });
 
 /**
@@ -72,6 +82,8 @@ const columns = (d: SendDraft): SendInsert => ({
     })),
   homes: d.homes as unknown as Json,
   note: d.note.trim() || null,
+  language: d.language,
+  ...(d.criteria !== undefined ? { criteria: (d.criteria ?? null) as unknown as Json } : {}),
 });
 
 /**
@@ -105,6 +117,19 @@ export const updateSend = async (id: string, draft: SendDraft): Promise<ListingS
     .single();
   if (error) throw error;
   return toSend(data);
+};
+
+/**
+ * A client's search, kept with the message it was made for, so opening the
+ * client again brings it back. Not part of the draft: searching is not an edit to
+ * what the client is sent, and must not mark their page out of date.
+ */
+export const saveCriteria = async (id: string, criteria: FinderCriteria): Promise<void> => {
+  const { error } = await supabase
+    .from('listing_sends')
+    .update({ criteria: criteria as unknown as Json })
+    .eq('id', id);
+  if (error) throw error;
 };
 
 export const deleteSend = async (id: string): Promise<void> => {

@@ -185,6 +185,18 @@ export const SITE = {
   ga4Id: 'G-ZSRC329HZ2' as string,
 
   /**
+   * Google Maps' BROWSER key, for the map on a client's /picks page. Public by
+   * design, like the GA4 id: every visitor's browser sends it. Google is told to
+   * accept it only from kevinhoang.co and only for the Maps JavaScript API, and
+   * a daily quota keeps its map loads inside the free 10,000 a month (Kevin,
+   * 2026-12-09). While it is empty the page uses its OpenStreetMap map, and asks
+   * Google for nothing: Google's restaurants and travel times may only be shown
+   * on a Google map. The SERVER key, for those, is the GOOGLE_MAPS_SERVER_KEY
+   * secret of the listing-page function, and never goes here.
+   */
+  googleMapsKey: '' as string,
+
+  /**
    * Google Search Console verification token. Add the property (URL prefix
    * https://kevinhoang.co) at search.google.com/search-console, choose the
    * "HTML tag" method, and paste the token's content value here. Empty = no

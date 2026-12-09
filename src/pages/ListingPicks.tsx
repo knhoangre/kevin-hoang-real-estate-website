@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Bus, Car, Loader2, MapPin, MessageSquare, Phone, Star, TrainFront, Utensils, X } from 'lucide-react';
@@ -7,16 +7,16 @@ import ListingCard from '@/components/listing/ListingCard';
 import IdxDisclosure from '@/components/IdxDisclosure';
 import AddressAutocomplete from '@/components/admin/AddressAutocomplete';
 import PicksMap, { type MapHome, type MapLayer, type MapNearby } from '@/components/picks/PicksMap';
+import GooglePicksMap from '@/components/picks/GooglePicksMap';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useHydrated } from '@/hooks/useHydrated';
 import { SITE, smsHref, telHref } from '@/lib/siteConfig';
 import { pill } from '@/lib/pill';
-import { formatPrice } from '@/lib/listings';
+import { CARD_WORDS } from '@/lib/cardWords';
 import type { IdxListing } from '@/lib/idxSearch';
 import type { AddressSuggestion } from '@/lib/massgis';
 import { locate } from '@/lib/aroundFetch';
-import { formatMiles } from '@/lib/around';
 import {
   MAX_LABEL,
   MAX_PLACES,
@@ -27,31 +27,42 @@ import {
   exitLine,
   goneLine,
   goneNotice,
+  googleDiningLine,
   homeAddress,
   inPlaceBounds,
+  milesText,
   milesTo,
   nearbyDining,
   nearestExits,
   nearestStations,
   pageHeading,
   placeName,
+  placeSignature,
   sortByPlace,
+  sortByTrip,
   stationDots,
   stationLine,
   transitLines,
+  tripLine,
   type ClientPlace,
+  type Lang,
   type LatLon,
+  type TripPair,
 } from '@/lib/picks';
 import {
   fetchBuses,
   fetchDining,
   fetchExits,
+  fetchGoogleDining,
   fetchRailPlatforms,
   fetchTransitLines,
+  fetchTrips,
+  GOOGLE_HOMES_MAX,
   homePoints,
   liveHomes,
   openPicks,
   savePlaces,
+  type HomeAt,
 } from '@/lib/picksFetch';
 
 /**
@@ -66,11 +77,24 @@ import {
  * query string, and that document is what every link is served; the first
  * render is the loading state whatever the URL says, as on /market-email.
  *
- * WHAT IT SAYS ABOUT A HOME IS NAMES AND DISTANCES, by the booklet's rule:
- * stations, buses, restaurants, highway exits and the client's own places, and
- * never a school, a ranking or a word about who lives there. Distances are
- * straight-line and the page says so; the real drive and ride are Google Maps',
- * one press away.
+ * IT IS WRITTEN IN THE MESSAGE'S LANGUAGE, English or Vietnamese (Kevin,
+ * 2026-12-09: "just in case they were Vietnamese"). The language comes with the
+ * message, so the prerendered loading state is English and the page turns
+ * Vietnamese when the message arrives. Every word is in COPY below.
+ *
+ * TWO MAPS. With a Google key in SITE.googleMapsKey the map is Google's, which
+ * already shows restaurants, the T and every highway, and the page adds
+ * Google's restaurant count and real rush-hour drive and transit times to each
+ * of the client's places (Kevin chose Google, capped at its free allowance, the
+ * same day: OpenStreetMap's restaurant service was timing out, and a straight
+ * line "is not good enough"). Google's terms allow those numbers only beside a
+ * Google map, so they are asked for only while it is on the page, and if it
+ * fails the page goes back to the OpenStreetMap map, straight-line miles and
+ * its own sources. Without a key, that is all it ever shows.
+ *
+ * WHAT IT SAYS ABOUT A HOME IS NAMES, COUNTS AND DISTANCES, by the booklet's
+ * rule: stations, buses, restaurants, highway exits and the client's own places,
+ * and never a school, a ranking or a word about who lives there.
  *
  * THE COMMUTE BUTTONS ARE BUTTONS, NOT LINKS. Their URLs hold the address the
  * client typed, usually their work, and GA4's outbound-click measurement records
@@ -85,17 +109,262 @@ const FOR_THE_VISIT = { staleTime: Infinity, gcTime: Infinity, refetchOnWindowFo
 
 const DEFAULT_LAYERS: Record<MapLayer, boolean> = { transit: true, bus: true, dining: true, highways: true };
 
-const LAYER_CHIPS: { id: MapLayer; label: string; swatch: string }[] = [
-  { id: 'transit', label: 'Train & T', swatch: 'linear-gradient(90deg,#DA291C 0 33%,#00843D 33% 66%,#ED8B00 66%)' },
-  { id: 'bus', label: 'Buses', swatch: '#ffc72c' },
-  { id: 'dining', label: 'Restaurants', swatch: '#c2410c' },
-  { id: 'highways', label: 'Highways', swatch: '#006b3f' },
-];
+const SWATCHES: Record<MapLayer, string> = {
+  transit: 'linear-gradient(90deg,#DA291C 0 33%,#00843D 33% 66%,#ED8B00 66%)',
+  bus: '#ffc72c',
+  dining: '#c2410c',
+  highways: '#006b3f',
+};
 
 const isPhoneWidth = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches;
 
 const openCommute = (url: string) => {
   window.open(url, '_blank', 'noopener,noreferrer');
+};
+
+/* -------------------------------------------------------------------------- */
+/* Every word on the page                                                      */
+/* -------------------------------------------------------------------------- */
+
+interface PageCopy {
+  seoTitle: string;
+  seoDescription: string;
+  eyebrow: string;
+  h1: string;
+  lede: string;
+  textKevin: string;
+  cta: { heading: string; body: string; button: string; to: string };
+  loading: string;
+  invalidTitle: string;
+  invalidBody: string;
+  errorTitle: string;
+  errorBody: string;
+  tryAgain: string;
+  places: {
+    heading: string;
+    intro: string;
+    callIt: string;
+    callItExample: string;
+    address: string;
+    addressExample: string;
+    finding: string;
+    saving: string;
+    notFound: string;
+    noAnswer: string;
+    couldNotSave: string;
+    remove: (name: string) => string;
+    note: string;
+  };
+  layersLabel: string;
+  layers: Record<MapLayer, string>;
+  googleDining: string;
+  mapLabel: string;
+  orderLabel: string;
+  order: string;
+  kevinsOrder: string;
+  closestTo: (name: string) => string;
+  noneListed: string;
+  noneListedBody: string;
+  homeOnMap: (n: number) => string;
+  showOnMap: string;
+  notOnMap: string;
+  fromPlace: (miles: ReactNode, name: string) => ReactNode;
+  straightLine: string;
+  timing: string;
+  drive: string;
+  transit: string;
+  stationsFailed: string;
+  findingStations: string;
+  checkingBuses: string;
+  noBus: string;
+  findingDining: string;
+  noDining: string;
+  diningFailed: string;
+  findingHighways: string;
+  noHighway: string;
+  mapNote: string;
+  mapNoteGoogle: (departAt: string | null) => string;
+  linesFailed: string;
+  sources: string;
+  sourcesGoogle: string;
+  kevinSees: string;
+}
+
+/** "Monday, December 14" in Boston, for the line that says when the times are for. */
+const departDay = (iso: string | null, lang: Lang): string | null => {
+  if (!iso) return null;
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return null;
+  return new Intl.DateTimeFormat(lang === 'vi' ? 'vi-VN' : 'en-US', {
+    weekday: 'long',
+    month: lang === 'vi' ? 'numeric' : 'long',
+    day: 'numeric',
+    timeZone: 'America/New_York',
+  }).format(at);
+};
+
+const COPY: Record<Lang, PageCopy> = {
+  en: {
+    seoTitle: 'Homes picked for you',
+    seoDescription: 'The homes Kevin Hoang picked for you, on one map with the T, buses, restaurants and highways.',
+    eyebrow: `From Kevin Hoang, ${SITE.brokerage}`,
+    h1: 'Homes picked for you',
+    lede: 'Every home on one map, with the T, buses, restaurants and highways nearby, and how far each is from where you need to be.',
+    textKevin: 'Text Kevin',
+    cta: {
+      heading: 'Want to see any of these?',
+      body: 'Text or call Kevin and he will set up the showings. If none of them is quite right, tell him what is missing and he will keep looking.',
+      button: 'Send a message',
+      to: '/contact',
+    },
+    loading: 'Loading the homes…',
+    invalidTitle: 'This link isn’t working.',
+    invalidBody:
+      'It may have been mistyped, or the list it pointed to was taken down. Text or call Kevin and he will send it again.',
+    errorTitle: 'This page could not be loaded.',
+    errorBody: 'Check your connection and try again.',
+    tryAgain: 'Try again',
+    places: {
+      heading: 'Where do you need to get to?',
+      intro:
+        'Work, school, family: add an address and every home shows how far it is, with directions by car and by transit.',
+      callIt: 'Call it',
+      callItExample: 'Work',
+      address: 'Address',
+      addressExample: 'Start typing, e.g. 55 Fruit St, Boston',
+      finding: 'Finding it on the map…',
+      saving: 'Saving…',
+      notFound: 'That address could not be found on the map. Try the street number and name.',
+      noAnswer: 'The address service did not answer. Try again in a moment.',
+      couldNotSave: 'That could not be saved. Try again.',
+      remove: (name) => `Remove ${name}`,
+      note: 'Massachusetts addresses. Kevin will see the places you add here, so he can look for homes near them.',
+    },
+    layersLabel: 'Show on the map',
+    layers: { transit: 'Train & T', bus: 'Buses', dining: 'Restaurants', highways: 'Highways' },
+    googleDining: 'Restaurants & shops',
+    mapLabel: 'Map of the homes, with transit, restaurants and highways nearby',
+    orderLabel: 'Order the homes',
+    order: 'Order:',
+    kevinsOrder: 'Kevin’s order',
+    closestTo: (name) => `Closest to ${name}`,
+    noneListed: 'None of these homes are listed any more.',
+    noneListedBody: 'Text Kevin and he will send you what is on the market now.',
+    homeOnMap: (n) => `Home ${n} on the map`,
+    showOnMap: 'Show on map',
+    notOnMap: 'Not on the map: this address could not be placed, so there are no distances for it.',
+    fromPlace: (miles, name) => (
+      <>
+        {miles} from {name}
+      </>
+    ),
+    straightLine: 'in a straight line',
+    timing: 'Working out the drive and the T…',
+    drive: 'Drive',
+    transit: 'Transit',
+    stationsFailed: 'The T’s stations could not be loaded.',
+    findingStations: 'Finding the nearest stations…',
+    checkingBuses: 'Checking the buses…',
+    noBus: 'No MBTA bus stop within about 0.4 mi',
+    findingDining: 'Finding restaurants…',
+    noDining: 'No restaurants found within about 0.6 mi',
+    diningFailed: 'Restaurants could not be loaded just now.',
+    findingHighways: 'Finding the highways…',
+    noHighway: 'No highway exit within 8 mi',
+    mapNote:
+      'The numbers match the homes. Distances are in a straight line; the Drive and Transit buttons open Google Maps for the real trip.',
+    mapNoteGoogle: (departAt) =>
+      `The numbers match the homes. Drive and transit times are for leaving at 8 AM${
+        departAt ? ` on ${departAt}` : ' on a weekday'
+      }, with the usual traffic and the T’s timetable.`,
+    linesFailed: ' The T’s lines could not be loaded just now.',
+    sources:
+      'Distances are straight-line from each home. Nearby places: stations and buses from the MBTA, highway exits from MassDOT through MassGIS, restaurants and cafés from OpenStreetMap, which anyone can edit and may be out of date. Map © OpenStreetMap contributors.',
+    sourcesGoogle:
+      'Map, restaurants and travel times from Google. Stations and buses from the MBTA, highway exits from MassDOT through MassGIS. A distance without a time is in a straight line.',
+    kevinSees: 'Kevin can see when this page was opened and the places you add.',
+  },
+  vi: {
+    seoTitle: 'Những căn nhà chọn cho anh/chị',
+    seoDescription:
+      'Những căn nhà Kevin Hoang chọn cho anh/chị, trên một bản đồ với tàu điện T, xe buýt, nhà hàng và xa lộ.',
+    eyebrow: `Từ Kevin Hoang, ${SITE.brokerage}`,
+    h1: 'Những căn nhà chọn cho anh/chị',
+    lede: 'Tất cả các căn nhà trên một bản đồ, với tàu điện T, xe buýt, nhà hàng và xa lộ gần đó, và mỗi căn cách nơi anh/chị cần đến bao xa.',
+    textKevin: 'Nhắn tin cho Kevin',
+    cta: {
+      heading: 'Anh/chị muốn đi xem căn nào?',
+      body: 'Nhắn tin hoặc gọi Kevin để hẹn đi xem nhà. Nếu chưa có căn nào thật vừa ý, cứ cho Kevin biết còn thiếu gì, Kevin sẽ tiếp tục tìm.',
+      button: 'Gửi tin nhắn',
+      to: '/vi/lien-he',
+    },
+    loading: 'Đang tải các căn nhà…',
+    invalidTitle: 'Đường link này không dùng được.',
+    invalidBody:
+      'Có thể link bị gõ sai, hoặc danh sách đã được gỡ xuống. Anh/chị nhắn tin hoặc gọi Kevin để Kevin gửi lại nhé.',
+    errorTitle: 'Không tải được trang này.',
+    errorBody: 'Anh/chị kiểm tra kết nối mạng rồi thử lại nhé.',
+    tryAgain: 'Thử lại',
+    places: {
+      heading: 'Anh/chị cần đi đến đâu?',
+      intro:
+        'Chỗ làm, trường học, nhà người thân: thêm một địa chỉ, mỗi căn nhà sẽ cho biết cách đó bao xa, kèm chỉ đường bằng xe hơi và bằng tàu/xe buýt.',
+      callIt: 'Tên gọi',
+      callItExample: 'Chỗ làm',
+      address: 'Địa chỉ',
+      addressExample: 'Gõ địa chỉ, ví dụ 55 Fruit St, Boston',
+      finding: 'Đang tìm trên bản đồ…',
+      saving: 'Đang lưu…',
+      notFound: 'Không tìm thấy địa chỉ này trên bản đồ. Anh/chị thử gõ số nhà và tên đường.',
+      noAnswer: 'Dịch vụ địa chỉ chưa trả lời. Anh/chị thử lại sau ít phút nhé.',
+      couldNotSave: 'Chưa lưu được. Anh/chị thử lại nhé.',
+      remove: (name) => `Xoá ${name}`,
+      note: 'Địa chỉ ở Massachusetts. Kevin sẽ thấy những nơi anh/chị thêm vào đây, để tìm nhà gần những nơi đó.',
+    },
+    layersLabel: 'Hiện trên bản đồ',
+    layers: { transit: 'Tàu điện T', bus: 'Xe buýt', dining: 'Nhà hàng', highways: 'Xa lộ' },
+    googleDining: 'Nhà hàng & cửa tiệm',
+    mapLabel: 'Bản đồ các căn nhà, với tàu xe, nhà hàng và xa lộ gần đó',
+    orderLabel: 'Sắp xếp các căn nhà',
+    order: 'Sắp xếp:',
+    kevinsOrder: 'Theo thứ tự của Kevin',
+    closestTo: (name) => `Gần ${name} nhất`,
+    noneListed: 'Những căn nhà này đều không còn rao nữa.',
+    noneListedBody: 'Anh/chị nhắn tin cho Kevin, Kevin sẽ gửi những căn đang rao bây giờ.',
+    homeOnMap: (n) => `Căn số ${n} trên bản đồ`,
+    showOnMap: 'Xem trên bản đồ',
+    notOnMap: 'Không có trên bản đồ: không xác định được vị trí của địa chỉ này, nên không tính được khoảng cách.',
+    fromPlace: (miles, name) => (
+      <>
+        Cách {name} {miles}
+      </>
+    ),
+    straightLine: 'theo đường chim bay',
+    timing: 'Đang tính thời gian lái xe và đi tàu/xe buýt…',
+    drive: 'Lái xe',
+    transit: 'Tàu/xe buýt',
+    stationsFailed: 'Không tải được các trạm tàu T.',
+    findingStations: 'Đang tìm các trạm gần nhất…',
+    checkingBuses: 'Đang kiểm tra xe buýt…',
+    noBus: 'Không có trạm xe buýt MBTA trong vòng khoảng 0.4 dặm',
+    findingDining: 'Đang tìm nhà hàng…',
+    noDining: 'Không tìm thấy nhà hàng trong vòng khoảng 0.6 dặm',
+    diningFailed: 'Hiện chưa tải được nhà hàng.',
+    findingHighways: 'Đang tìm xa lộ…',
+    noHighway: 'Không có lối ra xa lộ trong vòng 8 dặm',
+    mapNote:
+      'Các con số trùng với số của từng căn nhà. Khoảng cách tính theo đường chim bay; nút Lái xe và Tàu/xe buýt mở Google Maps để xem đường đi thật.',
+    mapNoteGoogle: (departAt) =>
+      `Các con số trùng với số của từng căn nhà. Thời gian lái xe và đi tàu/xe buýt tính cho lúc khởi hành 8 giờ sáng${
+        departAt ? ` ${departAt}` : ' một ngày trong tuần'
+      }, với giao thông thường lệ và lịch chạy của tàu T.`,
+    linesFailed: ' Hiện chưa tải được các tuyến tàu T.',
+    sources:
+      'Khoảng cách tính theo đường chim bay từ mỗi căn nhà. Các địa điểm gần đó: trạm tàu và xe buýt theo MBTA, lối ra xa lộ theo MassDOT qua MassGIS, nhà hàng và quán cà phê theo OpenStreetMap, nơi ai cũng sửa được và có thể chưa cập nhật. Bản đồ © OpenStreetMap contributors.',
+    sourcesGoogle:
+      'Bản đồ, nhà hàng và thời gian đi lại theo Google. Trạm tàu và xe buýt theo MBTA, lối ra xa lộ theo MassDOT qua MassGIS. Khoảng cách không kèm thời gian là tính theo đường chim bay.',
+    kevinSees: 'Kevin có thể thấy trang này được mở lúc nào và những nơi anh/chị thêm vào.',
+  },
 };
 
 interface Row {
@@ -110,12 +379,14 @@ interface Row {
 /* -------------------------------------------------------------------------- */
 
 const PlacesBox = ({
+  copy,
   places,
   onAdd,
   onRemove,
   saving,
   problem,
 }: {
+  copy: PageCopy['places'];
   places: ClientPlace[];
   onAdd: (place: ClientPlace) => void;
   onRemove: (index: number) => void;
@@ -134,7 +405,7 @@ const PlacesBox = ({
       const cityLine = [s.town, [s.state, s.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
       const point = await locate(s.street, cityLine);
       if (!point || !inPlaceBounds(point)) {
-        setNotFound('That address could not be found on the map. Try the street number and name.');
+        setNotFound(copy.notFound);
         return;
       }
       onAdd({
@@ -146,7 +417,7 @@ const PlacesBox = ({
       setLabel('');
       setStreet('');
     } catch {
-      setNotFound('The address service did not answer. Try again in a moment.');
+      setNotFound(copy.noAnswer);
     } finally {
       setFinding(false);
     }
@@ -157,12 +428,9 @@ const PlacesBox = ({
   return (
     <section aria-labelledby="places-heading" className="rounded-xl border border-gray-200 bg-bone p-4 sm:p-5">
       <h2 id="places-heading" className="text-lg font-semibold text-ink">
-        Where do you need to get to?
+        {copy.heading}
       </h2>
-      <p className="mt-1 text-sm leading-relaxed text-gray-600">
-        Work, school, family: add an address and every home shows how far it is, with directions by car and
-        by transit.
-      </p>
+      <p className="mt-1 text-sm leading-relaxed text-gray-600">{copy.intro}</p>
 
       {places.length > 0 && (
         <ul className="mt-4 space-y-2">
@@ -181,7 +449,7 @@ const PlacesBox = ({
                 onClick={() => onRemove(i)}
                 disabled={saving}
                 className="rounded p-1 text-gray-500 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-champagne-ink disabled:opacity-50"
-                aria-label={`Remove ${placeName(place)}`}
+                aria-label={copy.remove(placeName(place))}
               >
                 <X className="h-4 w-4" aria-hidden />
               </button>
@@ -193,18 +461,18 @@ const PlacesBox = ({
       {!full && (
         <div className="mt-4 grid gap-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
           <div className="space-y-1.5">
-            <Label htmlFor="place-label">Call it</Label>
+            <Label htmlFor="place-label">{copy.callIt}</Label>
             <Input
               id="place-label"
               value={label}
               maxLength={MAX_LABEL}
               autoComplete="off"
-              placeholder="Work"
+              placeholder={copy.callItExample}
               onChange={(e) => setLabel(e.target.value)}
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="place-street">Address</Label>
+            <Label htmlFor="place-street">{copy.address}</Label>
             <AddressAutocomplete
               id="place-street"
               value={street}
@@ -213,7 +481,7 @@ const PlacesBox = ({
                 setNotFound(null);
               }}
               onSelect={choose}
-              placeholder="Start typing, e.g. 55 Fruit St, Boston"
+              placeholder={copy.addressExample}
             />
           </div>
         </div>
@@ -222,7 +490,7 @@ const PlacesBox = ({
       {(finding || saving) && (
         <p className="mt-3 flex items-center gap-2 text-sm text-gray-600" role="status">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-          {finding ? 'Finding it on the map…' : 'Saving…'}
+          {finding ? copy.finding : copy.saving}
         </p>
       )}
       {(notFound || problem) && (
@@ -230,9 +498,7 @@ const PlacesBox = ({
           {notFound ?? problem}
         </p>
       )}
-      <p className="mt-3 text-xs leading-relaxed text-gray-500">
-        Massachusetts addresses. Kevin will see the places you add here, so he can look for homes near them.
-      </p>
+      <p className="mt-3 text-xs leading-relaxed text-gray-500">{copy.note}</p>
     </section>
   );
 };
@@ -241,69 +507,115 @@ const PlacesBox = ({
 /* What is near one home                                                       */
 /* -------------------------------------------------------------------------- */
 
-const Line = ({ icon: Icon, children }: { icon: typeof Bus; children: React.ReactNode }) => (
+const Line = ({ icon: Icon, children }: { icon: typeof Bus; children: ReactNode }) => (
   <li className="flex items-start gap-2.5">
     <Icon className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" aria-hidden />
     <span className="min-w-0">{children}</span>
   </li>
 );
 
-const Pending = ({ children }: { children: React.ReactNode }) => (
-  <span className="text-gray-400">{children}</span>
-);
+const Pending = ({ children }: { children: ReactNode }) => <span className="text-gray-400">{children}</span>;
+
+interface Near extends MapNearby {
+  busPending: boolean;
+  diningPending: boolean;
+  diningFailed?: boolean;
+  exitsPending: boolean;
+}
 
 const NearbyBlock = ({
+  lang,
+  copy,
   row,
   near,
   places,
   stationsReady,
   stationsFailed,
   platforms,
+  googleDining,
+  googleDiningWaiting,
+  trips,
+  tripsPending,
 }: {
+  lang: Lang;
+  copy: PageCopy;
   row: Row;
-  near: MapNearby & { busPending: boolean; diningPending: boolean; exitsPending: boolean };
+  near: Near;
   places: ClientPlace[];
   stationsReady: boolean;
   stationsFailed: boolean;
   platforms: Parameters<typeof nearestStations>[0];
+  /** Google's restaurant count, when the Google map is up: a number, or null for none returned. */
+  googleDining: number | null | undefined;
+  /** Google is being asked, and its count is what will show. */
+  googleDiningWaiting: boolean;
+  /** Google's times to each place, in the order of `places`, when the Google map is up. */
+  trips: (TripPair | null)[] | undefined;
+  tripsPending: boolean;
 }) => {
   const { point, listing } = row;
-  if (!point) {
-    return (
-      <p className="mt-3 text-sm text-gray-500">
-        Not on the map: this address could not be placed, so there are no distances for it.
-      </p>
-    );
-  }
+  if (!point) return <p className="mt-3 text-sm text-gray-500">{copy.notOnMap}</p>;
 
   const stations = stationsReady ? nearestStations(platforms, point) : [];
-  const bus = busLine(near.bus ?? null);
-  const dining = near.dining ? diningLine(near.dining, point) : null;
+  const bus = busLine(near.bus ?? null, lang);
   const exits = (near.exits ?? []).slice(0, 2);
   const from = homeAddress(listing);
+
+  // Google's count where the Google map is up; OpenStreetMap's otherwise.
+  const dining: ReactNode = googleDiningWaiting ? (
+    <Pending>{copy.findingDining}</Pending>
+  ) : googleDining !== undefined ? (
+      googleDining === null ? (
+        <Pending>{copy.diningFailed}</Pending>
+      ) : (
+        googleDiningLine(googleDining, lang)
+      )
+    ) : near.dining ? (
+      diningLine(near.dining, point, lang) ?? copy.noDining
+    ) : near.diningPending ? (
+      <Pending>{copy.findingDining}</Pending>
+    ) : near.diningFailed ? (
+      <Pending>{copy.diningFailed}</Pending>
+    ) : (
+      copy.noDining
+    );
 
   return (
     <ul className="mt-3 space-y-2 text-sm text-gray-700">
       {places.map((place, i) => {
         const miles = milesTo(point, place);
+        const straight = miles === null ? '' : milesText(miles, lang);
+        const timed = tripLine(trips?.[i], lang);
         const urls = commuteUrls(from, place);
         return (
           <li key={`${place.lat},${place.lon},${i}`} className="rounded-lg bg-bone px-3 py-2.5">
             <span className="flex items-start gap-2.5">
               <Star className="mt-0.5 h-4 w-4 shrink-0 text-champagne-ink" aria-hidden />
-              <span className="min-w-0">
-                <span className="numeral font-semibold text-ink">{miles === null ? '' : formatMiles(miles)}</span>{' '}
-                from {placeName(place)}
-              </span>
+              {timed ? (
+                <span className="min-w-0">
+                  <span className="font-semibold text-ink">{placeName(place)}</span>
+                  <span className="numeral">: {timed}</span>
+                </span>
+              ) : (
+                <span className="min-w-0">
+                  {copy.fromPlace(<span className="numeral font-semibold text-ink">{straight}</span>, placeName(place))}
+                  {trips !== undefined && <span className="text-gray-500"> {copy.straightLine}</span>}
+                  {tripsPending && (
+                    <span className="block">
+                      <Pending>{copy.timing}</Pending>
+                    </span>
+                  )}
+                </span>
+              )}
             </span>
             <span className="mt-2 flex flex-wrap gap-2 pl-6">
               <button type="button" onClick={() => openCommute(urls.drive)} className={pill('outline', 'xs')}>
                 <Car className="h-3.5 w-3.5" aria-hidden />
-                Drive
+                {copy.drive}
               </button>
               <button type="button" onClick={() => openCommute(urls.transit)} className={pill('outline', 'xs')}>
                 <TrainFront className="h-3.5 w-3.5" aria-hidden />
-                Transit
+                {copy.transit}
               </button>
             </span>
           </li>
@@ -314,33 +626,28 @@ const NearbyBlock = ({
         {stations.length > 0 ? (
           stations.map((s) => (
             <span key={s.id} className="block">
-              {stationLine(s)}
+              {stationLine(s, lang)}
             </span>
           ))
         ) : stationsFailed ? (
-          <Pending>The T&rsquo;s stations could not be loaded.</Pending>
+          <Pending>{copy.stationsFailed}</Pending>
         ) : (
-          <Pending>Finding the nearest stations…</Pending>
+          <Pending>{copy.findingStations}</Pending>
         )}
       </Line>
-      <Line icon={Bus}>
-        {bus ?? (near.busPending ? <Pending>Checking the buses…</Pending> : 'No MBTA bus stop within about 0.4 mi')}
-      </Line>
-      <Line icon={Utensils}>
-        {dining ??
-          (near.diningPending ? <Pending>Finding restaurants…</Pending> : 'No restaurants found within about 0.6 mi')}
-      </Line>
+      <Line icon={Bus}>{bus ?? (near.busPending ? <Pending>{copy.checkingBuses}</Pending> : copy.noBus)}</Line>
+      <Line icon={Utensils}>{dining}</Line>
       <Line icon={Car}>
         {exits.length > 0 ? (
           exits.map((e) => (
             <span key={e.id} className="block">
-              {exitLine(e)}
+              {exitLine(e, lang)}
             </span>
           ))
         ) : near.exitsPending ? (
-          <Pending>Finding the highways…</Pending>
+          <Pending>{copy.findingHighways}</Pending>
         ) : (
-          'No highway exit within 8 mi'
+          copy.noHighway
         )}
       </Line>
     </ul>
@@ -366,6 +673,13 @@ const ListingPicks = () => {
     retry: 1,
   });
   const picks = page.data ?? null;
+  const lang: Lang = picks?.language ?? 'en';
+  const copy = COPY[lang];
+  const words = CARD_WORDS[lang];
+
+  // Google's map when the site has a key and it has not failed this visit.
+  const [googleFailed, setGoogleFailed] = useState(false);
+  const google = SITE.googleMapsKey !== '' && !googleFailed;
 
   const numbers = useMemo(() => (picks?.homes ?? []).map((h) => h.mlsNumber), [picks]);
   const live = useQuery({
@@ -388,10 +702,11 @@ const ListingPicks = () => {
   });
 
   const showing = picks !== null && listings.length > 0;
+  // The T's lines are drawn by us only on the OpenStreetMap map; Google draws its own.
   const linesQuery = useQuery({
     queryKey: ['mbta-lines'],
     queryFn: async () => transitLines(await fetchTransitLines()),
-    enabled: showing,
+    enabled: showing && !google,
     ...FOR_THE_VISIT,
   });
   const platformsQuery = useQuery({
@@ -413,6 +728,33 @@ const ListingPicks = () => {
   );
   const located = rows.filter((r): r is Row & { point: LatLon } => r.point !== null);
 
+  /* ---- Google: restaurants and travel times ------------------------------ */
+
+  // What the server is asked about: homes on this message, inside Massachusetts.
+  const locatedSig = located.map((r) => `${r.mls}@${r.point.lat},${r.point.lon}`).join(';');
+  const homesAt: HomeAt[] = useMemo(
+    () =>
+      located
+        .filter((r) => inPlaceBounds(r.point))
+        .slice(0, GOOGLE_HOMES_MAX)
+        .map((r) => ({ mls: r.mls, lat: r.point.lat, lon: r.point.lon })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [locatedSig]
+  );
+  const homesSig = homesAt.map((h) => h.mls).join(',');
+
+  const googleDining = useQuery({
+    queryKey: ['picks-gdining', key, homesSig],
+    queryFn: () => fetchGoogleDining(key, homesAt),
+    enabled: google && homesAt.length > 0,
+    ...FOR_THE_VISIT,
+  });
+  // The server has no Google key yet, or Google did not answer: OpenStreetMap's restaurants instead.
+  const googleDiningUp = google && googleDining.isSuccess && googleDining.data !== null;
+  const photonDining = !google || googleDining.isError || (googleDining.isSuccess && googleDining.data === null);
+
+  /* ---- Buses, restaurants and exits, from the free sources --------------- */
+
   const busQueries = useQueries({
     queries: located.map((r) => ({
       queryKey: ['picks-bus', r.point.lat, r.point.lon],
@@ -427,6 +769,7 @@ const ListingPicks = () => {
     queries: located.map((r) => ({
       queryKey: ['picks-dining', r.point.lat, r.point.lon],
       queryFn: async () => nearbyDining(await fetchDining(r.point), r.point),
+      enabled: photonDining,
       ...FOR_THE_VISIT,
     })),
   });
@@ -441,18 +784,21 @@ const ListingPicks = () => {
   // The query arrays are new every render; what they hold is what matters.
   const nearbySignature = [
     located.map((r) => r.mls).join(','),
-    ...[busQueries, diningQueries, exitQueries].map((qs) => qs.map((q) => q.dataUpdatedAt + q.status).join(',')),
+    ...[busQueries, diningQueries, exitQueries].map((qs) =>
+      qs.map((q) => q.dataUpdatedAt + q.status + q.fetchStatus).join(',')
+    ),
   ].join('|');
   const nearby = useMemo(() => {
-    const out: Record<string, MapNearby & { busPending: boolean; diningPending: boolean; exitsPending: boolean }> =
-      {};
+    const out: Record<string, Near> = {};
     located.forEach((r, i) => {
       out[r.mls] = {
         bus: busQueries[i]?.data ?? null,
         dining: diningQueries[i]?.data ?? null,
         exits: exitQueries[i]?.data ?? null,
         busPending: busQueries[i]?.isPending ?? false,
-        diningPending: diningQueries[i]?.isPending ?? false,
+        // A query still waiting to be allowed is pending without fetching.
+        diningPending: (diningQueries[i]?.isPending ?? false) && diningQueries[i]?.fetchStatus !== 'idle',
+        diningFailed: diningQueries[i]?.isError ?? false,
         exitsPending: exitQueries[i]?.isPending ?? false,
       };
     });
@@ -483,22 +829,46 @@ const ListingPicks = () => {
       if (kept) setPlaces(kept);
     } catch (err) {
       setPlaces(before);
-      setPlaceProblem(err instanceof Error ? err.message : 'That could not be saved. Try again.');
+      // The server's reasons are English; a Vietnamese page says its own.
+      setPlaceProblem(
+        lang === 'en' && err instanceof Error ? err.message : copy.places.couldNotSave
+      );
     } finally {
       setSaving(false);
     }
   };
+
+  // Travel times are asked for the places as SAVED: the server reads them from
+  // the message, so a place still being saved would come back as the old set.
+  const placesSig = placeSignature(places).join(';');
+  const tripsQuery = useQuery({
+    queryKey: ['picks-trips', key, homesSig, placesSig],
+    queryFn: () => fetchTrips(key, homesAt, places),
+    enabled: google && !saving && places.length > 0 && homesAt.length > 0,
+    ...FOR_THE_VISIT,
+  });
+  const trips = google && tripsQuery.isSuccess && tripsQuery.data ? tripsQuery.data.trips : null;
+  const tripsPending = google && places.length > 0 && (saving || tripsQuery.fetchStatus === 'fetching');
 
   const [sortBy, setSortBy] = useState<number | null>(null);
   useEffect(() => {
     if (sortBy !== null && sortBy >= places.length) setSortBy(null);
   }, [places, sortBy]);
 
-  const ordered = sortBy === null || !places[sortBy] ? rows : sortByPlace(rows, places[sortBy]);
+  const ordered =
+    sortBy === null || !places[sortBy]
+      ? rows
+      : trips
+      ? sortByTrip(rows, places[sortBy], (mls) => trips[mls]?.[sortBy]?.drive?.minutes ?? null)
+      : sortByPlace(rows, places[sortBy]);
 
   /* ---- The map and the cards, together ----------------------------------- */
 
   const [layers, setLayers] = useState(DEFAULT_LAYERS);
+  const googleLayers = useMemo(
+    () => ({ transit: layers.transit, bus: layers.bus, dining: layers.dining }),
+    [layers.transit, layers.bus, layers.dining]
+  );
   const [selected, setSelected] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ mls: string } | null>(null);
   const mapBox = useRef<HTMLDivElement>(null);
@@ -509,11 +879,11 @@ const ListingPicks = () => {
         mls: r.mls,
         n: r.n,
         point: r.point,
-        label: `${[r.listing.address, r.listing.town].filter(Boolean).join(', ')} · ${formatPrice(r.listing.list_price)}${
-          r.listing.prop_type === 'RN' ? '/mo' : ''
+        label: `${[r.listing.address, r.listing.town].filter(Boolean).join(', ')} · ${words.price(r.listing.list_price)}${
+          r.listing.prop_type === 'RN' ? words.perMonth : ''
         }`,
       })),
-    [rows]
+    [rows, words]
   );
   const stations = useMemo(
     () => (platformsQuery.data ? stationDots(platformsQuery.data) : null),
@@ -530,9 +900,14 @@ const ListingPicks = () => {
     if (isPhoneWidth()) mapBox.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const gone = picks && live.isSuccess
-    ? goneNotice(picks.homes.filter((h) => !live.data.has(h.mlsNumber)).map(goneLine))
-    : null;
+  const gone =
+    picks && live.isSuccess
+      ? goneNotice(picks.homes.filter((h) => !live.data.has(h.mlsNumber)).map(goneLine), lang)
+      : null;
+
+  // Google draws every highway itself, so that switch is the OpenStreetMap map's alone.
+  const chips: MapLayer[] = google ? ['transit', 'bus', 'dining'] : ['transit', 'bus', 'dining', 'highways'];
+  const chipLabel = (layer: MapLayer) => (google && layer === 'dining' ? copy.googleDining : copy.layers[layer]);
 
   /* ---- What to draw ------------------------------------------------------- */
 
@@ -552,7 +927,7 @@ const ListingPicks = () => {
     <div className="mt-6 flex flex-wrap gap-3">
       <a href={smsHref} className={pill('ink', 'sm', 'group')}>
         <MessageSquare className="h-4 w-4" aria-hidden />
-        Text Kevin
+        {copy.textKevin}
       </a>
       <a href={telHref} className={pill('outline', 'sm', 'group')}>
         <Phone className="h-4 w-4" aria-hidden />
@@ -566,18 +941,15 @@ const ListingPicks = () => {
       return (
         <div className="flex min-h-[30vh] items-center justify-center" role="status">
           <Loader2 className="h-7 w-7 animate-spin text-champagne-ink" aria-hidden />
-          <span className="sr-only">Loading the homes…</span>
+          <span className="sr-only">{copy.loading}</span>
         </div>
       );
     }
     if (state === 'invalid') {
       return (
         <div className="rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
-          <p className="text-xl font-semibold text-ink">This link isn&rsquo;t working.</p>
-          <p className="mt-2 leading-relaxed text-gray-700">
-            It may have been mistyped, or the list it pointed to was taken down. Text or call Kevin and he will send
-            it again.
-          </p>
+          <p className="text-xl font-semibold text-ink">{copy.invalidTitle}</p>
+          <p className="mt-2 leading-relaxed text-gray-700">{copy.invalidBody}</p>
           {contact}
         </div>
       );
@@ -585,14 +957,16 @@ const ListingPicks = () => {
     if (state === 'error') {
       return (
         <div className="rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
-          <p className="text-xl font-semibold text-ink">This page could not be loaded.</p>
-          <p className="mt-2 leading-relaxed text-gray-700">Check your connection and try again.</p>
+          <p className="text-xl font-semibold text-ink">{copy.errorTitle}</p>
+          <p className="mt-2 leading-relaxed text-gray-700">{copy.errorBody}</p>
           <button type="button" onClick={() => page.refetch()} className={pill('ink', 'sm', 'group mt-6')}>
-            Try again
+            {copy.tryAgain}
           </button>
         </div>
       );
     }
+
+    const mapClass = 'h-[55vh] min-h-[320px] lg:h-[calc(100vh-10rem)]';
 
     return (
       <>
@@ -600,51 +974,70 @@ const ListingPicks = () => {
           {/* The map: on top on a phone, pinned beside the list on a laptop. */}
           <div className="lg:order-2">
             <div ref={mapBox} className="scroll-mt-24 lg:sticky lg:top-24">
-              <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Show on the map">
-                {LAYER_CHIPS.map((chip) => (
+              <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label={copy.layersLabel}>
+                {chips.map((id) => (
                   <button
-                    key={chip.id}
+                    key={id}
                     type="button"
-                    aria-pressed={layers[chip.id]}
-                    onClick={() => setLayers((cur) => ({ ...cur, [chip.id]: !cur[chip.id] }))}
+                    aria-pressed={layers[id]}
+                    onClick={() => setLayers((cur) => ({ ...cur, [id]: !cur[id] }))}
                     className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-champagne-ink ${
-                      layers[chip.id]
+                      layers[id]
                         ? 'border-ink-deep bg-ink-deep text-white'
                         : 'border-gray-300 bg-white text-gray-500 hover:border-gray-400'
                     }`}
                   >
                     <span
                       className="h-2.5 w-2.5 rounded-full ring-1 ring-white/60"
-                      style={{ background: chip.swatch, opacity: layers[chip.id] ? 1 : 0.45 }}
+                      style={{ background: SWATCHES[id], opacity: layers[id] ? 1 : 0.45 }}
                       aria-hidden
                     />
-                    {chip.label}
+                    {chipLabel(id)}
                   </button>
                 ))}
               </div>
-              <PicksMap
-                homes={mapHomes}
-                settled={points.isSuccess || points.isError}
-                places={places}
-                lines={linesQuery.data ?? null}
-                stations={stations}
-                nearby={nearby}
-                layers={layers}
-                selected={selected}
-                focus={focus}
-                onSelect={pickFromMap}
-                className="h-[55vh] min-h-[320px] lg:h-[calc(100vh-10rem)]"
-              />
+              {google ? (
+                <GooglePicksMap
+                  apiKey={SITE.googleMapsKey}
+                  lang={lang}
+                  homes={mapHomes}
+                  settled={points.isSuccess || points.isError}
+                  places={places}
+                  layers={googleLayers}
+                  selected={selected}
+                  focus={focus}
+                  onSelect={pickFromMap}
+                  onFail={() => setGoogleFailed(true)}
+                  label={copy.mapLabel}
+                  className={mapClass}
+                />
+              ) : (
+                <PicksMap
+                  homes={mapHomes}
+                  settled={points.isSuccess || points.isError}
+                  places={places}
+                  lines={linesQuery.data ?? null}
+                  stations={stations}
+                  nearby={nearby}
+                  layers={layers}
+                  selected={selected}
+                  focus={focus}
+                  onSelect={pickFromMap}
+                  label={copy.mapLabel}
+                  lang={lang}
+                  className={mapClass}
+                />
+              )}
               <p className="mt-2 text-xs leading-relaxed text-gray-500">
-                The numbers match the homes. Distances are in a straight line; the Drive and Transit buttons open
-                Google Maps for the real trip.
-                {linesQuery.isError || platformsQuery.isError ? ' The T’s lines could not be loaded just now.' : ''}
+                {google ? copy.mapNoteGoogle(departDay(tripsQuery.data?.departAt ?? null, lang)) : copy.mapNote}
+                {!google && (linesQuery.isError || platformsQuery.isError) ? copy.linesFailed : ''}
               </p>
             </div>
           </div>
 
           <div className="mt-8 lg:order-1 lg:mt-0">
             <PlacesBox
+              copy={copy.places}
               places={places}
               onAdd={(place) => store([...places, place].slice(0, MAX_PLACES))}
               onRemove={(i) => store(places.filter((_, j) => j !== i))}
@@ -653,8 +1046,8 @@ const ListingPicks = () => {
             />
 
             {places.length > 0 && rows.length > 1 && (
-              <div className="mt-6 flex flex-wrap items-center gap-2" role="group" aria-label="Order the homes">
-                <span className="text-sm text-gray-600">Order:</span>
+              <div className="mt-6 flex flex-wrap items-center gap-2" role="group" aria-label={copy.orderLabel}>
+                <span className="text-sm text-gray-600">{copy.order}</span>
                 {[null, ...places.map((_, i) => i)].map((choice) => (
                   <button
                     key={choice ?? 'kevin'}
@@ -667,7 +1060,7 @@ const ListingPicks = () => {
                         : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400'
                     }`}
                   >
-                    {choice === null ? 'Kevin’s order' : `Closest to ${placeName(places[choice])}`}
+                    {choice === null ? copy.kevinsOrder : copy.closestTo(placeName(places[choice]))}
                   </button>
                 ))}
               </div>
@@ -681,8 +1074,8 @@ const ListingPicks = () => {
               </ul>
             ) : rows.length === 0 ? (
               <div className="mt-6 rounded-xl border border-gray-200 bg-white p-6">
-                <p className="font-semibold text-ink">None of these homes are listed any more.</p>
-                <p className="mt-1 text-sm text-gray-700">Text Kevin and he will send you what is on the market now.</p>
+                <p className="font-semibold text-ink">{copy.noneListed}</p>
+                <p className="mt-1 text-sm text-gray-700">{copy.noneListedBody}</p>
               </div>
             ) : (
               <ol className="mt-6 space-y-8">
@@ -695,19 +1088,21 @@ const ListingPicks = () => {
                     }`}
                   >
                     <div className="relative">
-                      <ListingCard listing={row.listing} />
+                      <ListingCard listing={row.listing} lang={lang} />
                       {/* The pin's number, over the photo's free corner. A sibling of the
                           card's link, never inside it, like the card's own heart. */}
                       <div className="pointer-events-none absolute inset-x-0 top-0 aspect-[4/3]">
                         <span
                           className="numeral absolute bottom-3 left-3 flex h-8 w-8 items-center justify-center rounded-full border-2 border-ink-deep bg-champagne text-sm font-bold text-ink-deep shadow"
-                          aria-label={`Home ${row.n} on the map`}
+                          aria-label={copy.homeOnMap(row.n)}
                         >
                           {row.n}
                         </span>
                       </div>
                     </div>
                     <NearbyBlock
+                      lang={lang}
+                      copy={copy}
                       row={row}
                       near={
                         nearby[row.mls] ?? {
@@ -720,6 +1115,10 @@ const ListingPicks = () => {
                       stationsReady={platformsQuery.isSuccess}
                       stationsFailed={platformsQuery.isError}
                       platforms={platformsQuery.data ?? []}
+                      googleDining={googleDiningUp ? googleDining.data?.get(row.mls) ?? null : undefined}
+                      googleDiningWaiting={google && googleDining.fetchStatus === 'fetching'}
+                      trips={trips ? trips[row.mls] ?? [] : undefined}
+                      tripsPending={tripsPending}
                     />
                     {row.point && (
                       <button
@@ -728,7 +1127,7 @@ const ListingPicks = () => {
                         className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-champagne-ink underline decoration-champagne underline-offset-4 hover:text-ink"
                       >
                         <MapPin className="h-4 w-4" aria-hidden />
-                        Show on map
+                        {copy.showOnMap}
                       </button>
                     )}
                   </li>
@@ -741,12 +1140,8 @@ const ListingPicks = () => {
         </div>
 
         <div className="mt-12 space-y-2 border-t border-gray-200 pt-6 text-xs leading-relaxed text-gray-500">
-          <p>
-            Distances are straight-line from each home. Nearby places: stations and buses from the MBTA, highway
-            exits from MassDOT through MassGIS, restaurants and cafés from OpenStreetMap, which anyone can edit and
-            may be out of date. Map &copy; OpenStreetMap contributors.
-          </p>
-          <p>Kevin can see when this page was opened and the places you add.</p>
+          <p>{google ? copy.sourcesGoogle : copy.sources}</p>
+          <p>{copy.kevinSees}</p>
         </div>
         <IdxDisclosure className="mt-6" />
       </>
@@ -757,16 +1152,14 @@ const ListingPicks = () => {
     <PageShell
       path="/picks"
       seo={{
-        title: 'Homes picked for you',
-        description: 'The homes Kevin Hoang picked for you, on one map with the T, buses, restaurants and highways.',
+        title: copy.seoTitle,
+        description: copy.seoDescription,
         noindex: true,
+        locale: lang === 'vi' ? 'vi_VN' : undefined,
       }}
-      eyebrow={`From Kevin Hoang, ${SITE.brokerage}`}
-      h1={picks ? pageHeading(picks.names) : 'Homes picked for you'}
-      lede={
-        picks?.note ??
-        'Every home on one map, with the T, buses, restaurants and highways nearby, and how far each is from where you need to be.'
-      }
+      eyebrow={copy.eyebrow}
+      h1={picks ? pageHeading(picks.names, lang) : copy.h1}
+      lede={picks?.note ?? copy.lede}
       heroSize="compact"
       width="wide"
       strip={false}
@@ -774,7 +1167,7 @@ const ListingPicks = () => {
         <>
           <a href={smsHref} className={pill('champagne', 'md', 'group')}>
             <MessageSquare className="h-4 w-4" aria-hidden />
-            Text Kevin
+            {copy.textKevin}
           </a>
           <a href={telHref} className={pill('ghost', 'md', 'group')}>
             <Phone className="h-4 w-4" aria-hidden />
@@ -785,8 +1178,10 @@ const ListingPicks = () => {
       cta={
         state === 'ready'
           ? {
-              heading: 'Want to see any of these?',
-              body: 'Text or call Kevin and he will set up the showings. If none of them is quite right, tell him what is missing and he will keep looking.',
+              heading: copy.cta.heading,
+              body: copy.cta.body,
+              button: copy.cta.button,
+              contact: { to: copy.cta.to, phone: SITE.phone, tel: telHref, email: SITE.email },
             }
           : false
       }

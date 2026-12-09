@@ -28,12 +28,21 @@
  * map, with the T, buses, restaurants and highways, and a box for where they
  * work. The text can be a short list and that one link instead of a link per home.
  * Kevin sees here when it was opened and the places they typed.
+ *
+ * A MESSAGE IS IN ENGLISH OR VIETNAMESE (Kevin, 2026-12-09), saved with it: the
+ * text, the email and the client's page all follow it.
+ *
+ * AND A SEARCH, WITH A MAP: "Find homes for them" sets what the client wants
+ * (single family, a price range, A/C, gas heat, a size…), lists every match on a
+ * map, and adds the ones worth sending. The search is saved on the client's
+ * message, so it comes back when the client is opened again.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Check, ChevronRight, Copy, ExternalLink, Loader2, Map as MapIcon, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Copy, ExternalLink, Loader2, Map as MapIcon, Plus, Search, Trash2 } from 'lucide-react';
 import AdminShell, { ADMIN_BUTTON, AdminCard, adminActionClass } from '@/components/AdminShell';
 import AdminList from '@/components/admin/AdminList';
+import ListingFinder from '@/components/admin/ListingFinder';
 import ListingLookup from '@/components/admin/ListingLookup';
 import MessagePanel, { type MessageWords } from '@/components/admin/MessagePanel';
 import PeopleFields from '@/components/admin/PeopleFields';
@@ -76,12 +85,14 @@ import {
   emailSend,
   listSends,
   previewSend,
+  saveCriteria,
   updateSend,
   type ListingSend,
 } from '@/lib/listingSendStore';
+import { BLANK_CRITERIA, criteriaLine, isBlankCriteria, type FinderCriteria } from '@/lib/listingFinder';
 import { formatPrice } from '@/lib/listings';
 import { listingPath } from '@/lib/listingUrl';
-import { picksUrl } from '@/lib/picks';
+import { picksUrl, type Lang } from '@/lib/picks';
 import {
   blankPerson,
   draftOf,
@@ -123,7 +134,20 @@ const lastOpened = (sends: ListingSend[]): string | null =>
   sends.flatMap((s) => (s.openedAt ? [s.openedAt] : [])).sort().pop() ?? null;
 
 const keyOf = (send: ListingSend): string =>
-  draftKey(send.people.map(draftOf), send.homes, send.note ?? '');
+  draftKey(send.people.map(draftOf), send.homes, send.note ?? '', send.language);
+
+const LANGUAGES: { value: Lang; label: string }[] = [
+  { value: 'en', label: 'English' },
+  { value: 'vi', label: 'Tiếng Việt' },
+];
+
+/** A client's newest message first: what their next one starts from. */
+const newestFirst = (sends: ListingSend[]): ListingSend[] =>
+  [...sends].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+/** The search last saved for a client, if Kevin ever made one. */
+const lastCriteria = (sends: ListingSend[]): FinderCriteria | null =>
+  newestFirst(sends).find((s) => s.criteria)?.criteria ?? null;
 
 const SECTION_HEADING = 'mb-4 text-sm font-semibold uppercase tracking-[0.2em] text-gray-500';
 
@@ -143,6 +167,12 @@ export default function AdminSendListings() {
   const [people, setPeople] = useState<PersonDraft[]>(() => [blankPerson()]);
   const [homes, setHomes] = useState<SendHome[]>([]);
   const [note, setNote] = useState('');
+  const [language, setLanguage] = useState<Lang>('en');
+  // The client's search. `searched` is whether it was run since this form opened,
+  // which is what decides whether saving the message saves it too.
+  const [criteria, setCriteria] = useState<FinderCriteria>(BLANK_CRITERIA);
+  const [searched, setSearched] = useState(false);
+  const [finderOpen, setFinderOpen] = useState(false);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [savedKey, setSavedKey] = useState<string | null>(null);
   const [sentAt, setSentAt] = useState<string | null>(null);
@@ -179,6 +209,9 @@ export default function AdminSendListings() {
     setPeople([blankPerson()]);
     setHomes([]);
     setNote('');
+    setLanguage('en');
+    setCriteria(BLANK_CRITERIA);
+    setSearched(false);
     setCurrentId(null);
     setSavedKey(null);
     setSentAt(null);
@@ -194,6 +227,9 @@ export default function AdminSendListings() {
       if (next.length > 0) {
         setPeople(next.map((p) => ({ ...draftOf(p), id: blankPerson().id })));
       }
+      // The language they were last written to in, and what they were last searched for.
+      setLanguage(newestFirst(who.sends)[0]?.language ?? 'en');
+      setCriteria(lastCriteria(who.sends) ?? BLANK_CRITERIA);
     },
     [startBlank]
   );
@@ -222,6 +258,13 @@ export default function AdminSendListings() {
       setPeople(peopleDrafts(row));
       setHomes(row.homes);
       setNote(row.note ?? '');
+      setLanguage(row.language);
+      setCriteria(
+        row.criteria ??
+          lastCriteria(clients.find((c) => c.sends.some((s) => s.id === row.id))?.sends ?? []) ??
+          BLANK_CRITERIA
+      );
+      setSearched(false);
       setCurrentId(row.id);
       setSavedKey(keyOf(row));
       setSentAt(row.sentAt);
@@ -318,7 +361,8 @@ export default function AdminSendListings() {
 
   /* ---- Saving, which generating does ----------------------------------- */
 
-  const key = draftKey(people, homes, note);
+  const key = draftKey(people, homes, note, language);
+  const onMessage = useMemo(() => new Set(homes.map((h) => h.mlsNumber)), [homes]);
   /** The saved row on the form, for its page's link, opens and places. */
   const current = rows.find((r) => r.id === currentId) ?? null;
 
@@ -336,7 +380,7 @@ export default function AdminSendListings() {
       const issue = draftProblem(people, homes);
       if (issue) throw new Error(issue);
       try {
-        const draft = { people, homes, note };
+        const draft = { people, homes, note, language, ...(searched ? { criteria } : {}) };
         const saved = currentId ? await updateSend(currentId, draft) : await createSend(draft);
         setCurrentId(saved.id);
         setSavedKey(keyOf(saved));
@@ -393,6 +437,16 @@ export default function AdminSendListings() {
       window.scrollTo(0, 0);
     }
     lookupRef.current?.focus();
+  };
+
+  /** A search was run: keep it with the client, now if the message is saved, or when it is. */
+  const keepSearch = (c: FinderCriteria) => {
+    setCriteria(c);
+    setSearched(true);
+    if (!currentId) return;
+    const id = currentId;
+    setRows((all) => all.map((r) => (r.id === id ? { ...r, criteria: c } : r)));
+    void saveCriteria(id, c).catch((err) => console.error('Could not save the search:', err));
   };
 
   const remove = async () => {
@@ -566,6 +620,41 @@ export default function AdminSendListings() {
           </div>
         </section>
 
+        <section>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className={`${SECTION_HEADING} mb-0`}>Find homes for them</h2>
+            <button
+              type="button"
+              aria-expanded={finderOpen}
+              aria-controls="send-finder"
+              onClick={() => setFinderOpen((open) => !open)}
+              className={ADMIN_BUTTON}
+            >
+              <Search className="h-4 w-4" aria-hidden />
+              {finderOpen ? 'Hide the search' : 'Search with a map'}
+            </button>
+          </div>
+          {!finderOpen && (
+            <p className="numeral text-sm text-gray-600">
+              {!isBlankCriteria(criteria)
+                ? `Their last search: ${criteriaLine(criteria)}.`
+                : 'Type of home, towns, price, bedrooms, size, A/C, heating, garage: every match on a map, to add from.'}
+            </p>
+          )}
+          {finderOpen && (
+            <div id="send-finder">
+              <ListingFinder
+                criteria={criteria}
+                onSearched={keepSearch}
+                onMessage={onMessage}
+                onAdd={(listing) => add([listing])}
+                onRemove={(mls) => setHomes((all) => all.filter((h) => h.mlsNumber !== mls))}
+                full={homes.length >= MAX_HOMES}
+              />
+            </div>
+          )}
+        </section>
+
         {homes.length > 0 && (
           <>
             <section>
@@ -584,6 +673,38 @@ export default function AdminSendListings() {
                       : 'Leave it empty to paste the text into a Zillow chat.'
                   }
                 />
+                <div className="space-y-2">
+                  <p id="send-language" className="text-sm font-medium text-ink">
+                    Written in
+                  </p>
+                  <span
+                    role="group"
+                    aria-labelledby="send-language"
+                    className="inline-flex overflow-hidden rounded-full border border-gray-200"
+                  >
+                    {LANGUAGES.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        lang={option.value}
+                        aria-pressed={language === option.value}
+                        onClick={() => setLanguage(option.value)}
+                        className={`px-4 py-1.5 text-sm font-semibold transition-colors ${
+                          language === option.value
+                            ? 'bg-ink-deep text-white'
+                            : 'text-gray-600 hover:text-champagne-ink'
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </span>
+                  <p className="text-xs text-gray-500">
+                    {language === 'vi'
+                      ? 'The text, the email and their page are in Vietnamese. Write the note in Vietnamese too.'
+                      : 'The text, the email and their page are in English.'}
+                  </p>
+                </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="send-note">Note to the client</Label>
                   <Input

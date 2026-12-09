@@ -1,18 +1,11 @@
 import { Link } from 'react-router-dom';
 import { Bed, Bath, Square, TrendingDown, TrendingUp } from 'lucide-react';
-import { formatPrice, formatBathsShort, formatSoldMonth } from '@/lib/listings';
+import { formatBathsShort } from '@/lib/listings';
 import SaveButton from '@/components/listing/SaveButton';
 import { useOfficeName } from '@/hooks/useOfficeName';
-import {
-  headlinePrice,
-  photoUrl,
-  priceChange,
-  propTypeLabel,
-  statusLabel,
-  isAvailable,
-  type CardListing,
-} from '@/lib/idxSearch';
+import { headlinePrice, photoUrl, priceChange, isAvailable, type CardListing } from '@/lib/idxSearch';
 import { listingPath } from '@/lib/listingUrl';
+import { CARD_WORDS, type CardLang } from '@/lib/cardWords';
 
 /**
  * One listing, as a card.
@@ -36,10 +29,16 @@ import { listingPath } from '@/lib/listingUrl';
  * Names the listing office under the specs, as IdxDisclosure says every
  * listing from another firm is marked. The name arrives a moment after the
  * card; it is batched across the grid in offices.ts.
+ *
+ * `lang` is English everywhere but a client's /picks page written in
+ * Vietnamese (cardWords.ts).
  */
-const ListingCard = ({ listing }: { listing: CardListing }) => {
+const ListingCard = ({ listing, lang = 'en' }: { listing: CardListing; lang?: CardLang }) => {
   const hasPhoto = (listing.photo_count ?? 0) > 0;
   const office = useOfficeName(listing.list_office_id);
+  const w = CARD_WORDS[lang];
+  const status = w.status(listing.status);
+  const sold = listing.feed === 'sold' ? w.sold(listing.settled_date) : null;
 
   return (
     /*
@@ -72,12 +71,12 @@ const ListingCard = ({ listing }: { listing: CardListing }) => {
           />
         ) : (
           <div className="flex h-full items-center justify-center text-sm text-gray-400">
-            No photo
+            {w.noPhoto}
           </div>
         )}
         {/* Uppercase, matching the badges on /properties. */}
         <span className="absolute left-3 top-3 rounded-full bg-white/90 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-ink backdrop-blur-sm">
-          {propTypeLabel(listing.prop_type)}
+          {w.type(listing.prop_type)}
         </span>
         {/*
           EVERY status, top right, in one badge.
@@ -91,15 +90,18 @@ const ListingCard = ({ listing }: { listing: CardListing }) => {
           only question a buyer is asking, and the colour carries the urgency:
           available is quiet, everything else is dark.
         */}
-        {statusLabel(listing.status) && (
+        {status && (
           <span
             className={`absolute right-3 top-3 rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-wide backdrop-blur-sm ${
+              // The Vietnamese for Contingent is five words: let it wrap, clear of the type.
+              lang === 'vi' ? 'max-w-[60%] text-right leading-tight ' : ''
+            }${
               isAvailable(listing.status)
                 ? 'bg-white/90 text-ink'
                 : 'bg-ink-deep/85 text-white'
             }`}
           >
-            {statusLabel(listing.status)}
+            {status}
           </span>
         )}
       </div>
@@ -107,9 +109,9 @@ const ListingCard = ({ listing }: { listing: CardListing }) => {
       <div className="p-4">
         <p className="numeral text-xl font-bold text-ink">
           {/* A sold listing's headline is what it CLOSED at, not what it asked. */}
-          {formatPrice(headlinePrice(listing))}
+          {w.price(headlinePrice(listing))}
           {listing.prop_type === 'RN' && (
-            <span className="text-sm font-medium text-gray-500"> /mo</span>
+            <span className="text-sm font-medium text-gray-500"> {w.perMonth}</span>
           )}
         </p>
         {/*
@@ -125,7 +127,7 @@ const ListingCard = ({ listing }: { listing: CardListing }) => {
           const Icon = change.direction === 'down' ? TrendingDown : TrendingUp;
           return (
             <p className="numeral mt-1 flex flex-wrap items-center gap-x-2 text-sm">
-              <span className="text-gray-400 line-through">{formatPrice(change.from)}</span>
+              <span className="text-gray-400 line-through">{w.price(change.from)}</span>
               <span
                 className={
                   change.direction === 'down'
@@ -134,14 +136,14 @@ const ListingCard = ({ listing }: { listing: CardListing }) => {
                 }
               >
                 <Icon className="h-4 w-4" aria-hidden />
-                {change.direction === 'down' ? 'Price cut' : 'Price raised'} {change.percent}%
+                {change.direction === 'down' ? w.priceCut : w.priceRaised} {change.percent}%
               </span>
             </p>
           );
         })()}
-        {listing.feed === 'sold' && formatSoldMonth(listing.settled_date) && (
+        {sold && (
           <p className="numeral mt-0.5 text-xs font-semibold uppercase tracking-wide text-champagne-ink">
-            Sold {formatSoldMonth(listing.settled_date)}
+            {sold}
           </p>
         )}
         <p className="mt-1 text-sm text-gray-600">
@@ -154,28 +156,29 @@ const ListingCard = ({ listing }: { listing: CardListing }) => {
             <span className="flex items-center gap-1">
               <Bed className="h-4 w-4" aria-hidden />
               {listing.bedrooms}
-              <span className="sr-only"> bedrooms</span>
+              <span className="sr-only"> {w.bedrooms}</span>
             </span>
           )}
           {listing.full_baths !== null && (
             <span className="flex items-center gap-1">
               <Bath className="h-4 w-4" aria-hidden />
               {formatBathsShort(listing.full_baths, listing.half_baths)}
-              <span className="sr-only">
-                {' '}
-                baths, full and half
-              </span>
+              <span className="sr-only"> {w.baths}</span>
             </span>
           )}
           {listing.living_area !== null && (
             <span className="flex items-center gap-1">
               <Square className="h-4 w-4" aria-hidden />
               {listing.living_area.toLocaleString()}
-              <span className="sr-only"> square feet</span>
+              <span className="sr-only"> {w.squareFeet}</span>
             </span>
           )}
         </div>
-        {office && <p className="mt-2 truncate text-xs text-gray-500">Courtesy of {office}</p>}
+        {office && (
+          <p className="mt-2 truncate text-xs text-gray-500">
+            {w.courtesyOf} {office}
+          </p>
+        )}
       </div>
     </Link>
       {/* The same 4:3 box as the photograph, laid over it and transparent to

@@ -30,6 +30,15 @@ import {
   stationDots,
   stationLine,
   transitLines,
+  DINING_MAX as CLIENT_DINING_MAX,
+  GOOGLE_HOMES_MAX,
+  googleDiningLine,
+  milesText,
+  minutesText,
+  placeSignature,
+  sortByTrip,
+  tripLine,
+  tripsFor,
   type ClientPlace,
   type MbtaBusStop,
   type MbtaRoute,
@@ -47,7 +56,18 @@ import {
   pageOf,
   pageUrl,
   placesOf,
+  MAX_POINTS,
+  cleanHomePoints,
 } from '../supabase/functions/_shared/listingPage.ts';
+import {
+  DINING_MAX as SERVER_DINING_MAX,
+  diningBox,
+  matrixBody,
+  nextRushHour,
+  tripsFrom,
+} from '../supabase/functions/_shared/googleMaps.ts';
+import { CARD_STATUSES_VI } from '../src/lib/cardWordsVi.ts';
+import { statusLabel } from '../supabase/functions/_shared/listingEmail.ts';
 
 let failures = 0;
 const is = (actual: unknown, expected: unknown, label: string) => {
@@ -320,6 +340,170 @@ is(pageHeading(['A', 'B', 'C']), 'Homes for A, B and C', 'or more');
 is(pageHeading([]), 'Homes for you', 'and nobody, when the message named nobody');
 is(goneNotice(['12 Elm St, Newton']), 'No longer listed: 12 Elm St, Newton.', 'a home that has left the feed is named');
 is(goneNotice([]), null, 'and none is no line');
+
+/* ---- In Vietnamese -------------------------------------------------------- */
+
+is(pageHeading(['Tammy', 'Matthew'], 'vi'), 'Nhà chọn cho Tammy và Matthew', 'the heading in Vietnamese joins a couple with "và"');
+is(pageHeading([], 'vi'), 'Nhà chọn cho anh/chị', 'and addresses nobody named as anh/chị');
+const vStation = { id: 's', group: 'transit', name: 'Newton Centre', note: 'Green Line', distance: '0.4 mi', lat: 0, lon: 0, show: true } as Place;
+is(stationLine(vStation, 'vi'), 'Newton Centre · Green Line · 0.4 dặm', 'a station keeps its name and line, and the distance is in dặm');
+const vExit = { id: 'e', group: 'highway', name: 'I-95 (Route 128)', note: 'Exit 20 · Route 9', distance: '1.8 mi', lat: 0, lon: 0, show: true } as Place;
+is(exitLine(vExit, 'vi'), 'I-95 (Route 128) · Lối ra 20 · 1.8 dặm', 'an exit is a Lối ra; the road keeps the name on its signs');
+is(exitLine(vExit), 'I-95 (Route 128) · Exit 20 · 1.8 mi', 'and the English is unchanged');
+is(
+  busLine({ routes: ['52', '59'], stops: [{ id: 'b', name: 'Centre St', lat: 0, lon: 0, miles: 0.1 }] }, 'vi'),
+  'Xe buýt 52, 59 · trạm cách 0.1 dặm',
+  'buses in Vietnamese'
+);
+is(goneNotice(['12 Elm St, Newton'], 'vi'), 'Không còn rao: 12 Elm St, Newton.', 'a home that has left the feed, in Vietnamese');
+is(milesText(0.05, 'vi'), 'dưới 0.1 dặm', '"under" is dưới');
+
+/* ---- Google: what the page says ----------------------------------------- */
+
+is(CLIENT_DINING_MAX, SERVER_DINING_MAX, 'the page and the server agree on how many restaurants Google will list');
+is(GOOGLE_HOMES_MAX, MAX_POINTS, 'and on how many homes one question may be about');
+is(googleDiningLine(0), 'No restaurants within about ½ mi', 'none is said, not hidden');
+is(googleDiningLine(1), '1 restaurant within about ½ mi', 'one');
+is(googleDiningLine(14), '14 restaurants within about ½ mi', 'several');
+is(googleDiningLine(60), '60+ restaurants within about ½ mi', 'sixty is as many as Google lists, so it reads as "at least"');
+is(googleDiningLine(14, 'vi'), '14 nhà hàng trong vòng khoảng ½ dặm', 'in Vietnamese');
+
+is([minutesText(38), minutesText(60), minutesText(65)], ['38 min', '1 hr', '1 hr 5 min'], 'minutes as people say them');
+is([minutesText(65, 'vi'), minutesText(120, 'vi')], ['1 giờ 5 phút', '2 giờ'], 'and in Vietnamese');
+const both = { drive: { minutes: 38, miles: 9.8 }, transit: { minutes: 52, miles: 11 } };
+is(tripLine(both), '38 min drive · 52 min by transit · 9.8 mi by road', 'a trip in one line, the road distance from the drive');
+is(tripLine(both, 'vi'), '38 phút lái xe · 52 phút đi tàu/xe buýt · quãng đường 9.8 dặm', 'and in Vietnamese');
+is(
+  tripLine({ drive: { minutes: 38, miles: 9.8 }, transit: null }),
+  '38 min drive · no transit route · 9.8 mi by road',
+  'no transit route is said, never shown as a time'
+);
+is(tripLine({ drive: null, transit: { minutes: 52, miles: null } }), '52 min by transit', 'transit alone');
+is(tripLine(null), null, 'nothing from Google is no line: the page falls back to the straight line');
+
+const work: ClientPlace = { label: 'Work', address: '1 Main St, Boston', ...off(6, 6) };
+const school: ClientPlace = { label: 'School', address: '2 Elm St, Newton', ...off(-1, 0) };
+is(placeSignature([{ lat: 42.3294441, lon: -71.19250004 }]), ['42.32944,-71.1925'], 'a place is matched at the five decimals the server keeps');
+const answer = {
+  places: placeSignature([work, school]),
+  trips: {
+    A: [{ drive: { minutes: 30, miles: 9 }, transit: null }, { drive: null, transit: null }],
+    B: [{ drive: { minutes: -3, miles: 1 }, transit: { minutes: 40, miles: 'far' } }],
+  },
+};
+is(
+  tripsFor(answer, [work, school]),
+  {
+    A: [{ drive: { minutes: 30, miles: 9 }, transit: null }, null],
+    B: [{ drive: null, transit: { minutes: 40, miles: null } }, null],
+  },
+  'an answer is read defensively: a negative time and a word for miles are dropped, and a missing place is null'
+);
+is(tripsFor(answer, [school, work]), null, 'times for Work are never put under School after the client reorders them');
+is(tripsFor(answer, [work]), null, 'nor kept after a place is removed');
+is(tripsFor({ trips: {} }, [work]), null, 'and an answer that does not say which places it is for is not used');
+
+const rowsAt = [
+  { mls: 'far', point: off(5, 5) },
+  { mls: 'none', point: null },
+  { mls: 'near', point: off(0.2, 0) },
+  { mls: 'slow', point: off(1, 0) },
+];
+const drives: Record<string, number | null> = { far: 25, none: null, near: 40, slow: null };
+is(
+  sortByTrip(rowsAt, school, (mls) => drives[mls]).map((r) => r.mls),
+  ['far', 'near', 'none', 'slow'],
+  'with times, the quickest drive first and a home without one after, in Kevin\'s order'
+);
+is(
+  sortByTrip(rowsAt, school, () => null).map((r) => r.mls),
+  sortByPlace(rowsAt, school).map((r) => r.mls),
+  'without any times it is the straight line, as before'
+);
+
+/* ---- Google: what the server asks --------------------------------------- */
+
+const rush = (iso: string) => nextRushHour(new Date(iso)).toISOString();
+is(rush('2026-12-09T11:00:00Z'), '2026-12-09T13:00:00.000Z', 'a Wednesday at 6 AM asks for 8 AM that morning (EST)');
+is(rush('2026-12-09T12:45:00Z'), '2026-12-10T13:00:00.000Z', 'at 7:45 it is too late, so Thursday');
+is(rush('2026-12-11T05:30:00Z'), '2026-12-11T13:00:00.000Z', 'just after midnight on a Friday is that Friday');
+is(rush('2026-12-11T23:00:00Z'), '2026-12-14T13:00:00.000Z', 'a Friday evening is Monday');
+is(rush('2026-12-12T15:00:00Z'), '2026-12-14T13:00:00.000Z', 'and so is a Saturday');
+is(rush('2026-07-15T09:00:00Z'), '2026-07-15T12:00:00.000Z', 'in summer 8 AM is 12:00 UTC (EDT)');
+is(rush('2027-03-12T23:00:00Z'), '2027-03-15T12:00:00.000Z', 'a Friday before the clocks go forward asks for Monday, on summer time');
+is(rush('2026-11-01T03:00:00Z'), '2026-11-02T13:00:00.000Z', 'and a Saturday night before they go back asks for Monday, on winter time');
+
+const box = diningBox(HOME);
+const widthMiles = (box.high.longitude - box.low.longitude) * 69.17 * Math.cos((HOME.lat * Math.PI) / 180);
+const heightMiles = (box.high.latitude - box.low.latitude) * 69.05;
+is(Math.abs(widthMiles - 0.88) < 0.01 && Math.abs(heightMiles - 0.88) < 0.01, true, 'restaurants are counted in a square 0.88 mi a side');
+is(Math.abs(widthMiles * heightMiles - Math.PI * 0.25) < 0.02, true, 'which has the area of a half-mile circle');
+
+is(
+  tripsFrom(
+    [
+      { duration: '1830s', distanceMeters: 15771, condition: 'ROUTE_EXISTS' },
+      { originIndex: 1, duration: '20s' },
+      { originIndex: 1, destinationIndex: 1, condition: 'ROUTE_NOT_FOUND' },
+      { originIndex: 2, destinationIndex: 0, duration: '600s', status: { code: 8 } },
+      { originIndex: 5, duration: '60s' },
+      { originIndex: 2, destinationIndex: 1, duration: '0s' },
+    ],
+    3,
+    2
+  ),
+  [
+    [{ minutes: 31, miles: 9.8 }, null],
+    [{ minutes: 1, miles: null }, null],
+    [null, null],
+  ],
+  'a matrix read as [home][place]: an omitted index is 0, and no route, a refusal, an index out of range and a zero time are all null'
+);
+
+const departAt = new Date('2026-12-14T13:00:00Z');
+const drive = matrixBody([HOME], [work], 'drive', departAt);
+const transit = matrixBody([HOME], [work], 'transit', departAt);
+is([drive.travelMode, drive.routingPreference], ['DRIVE', 'TRAFFIC_AWARE'], 'the drive is asked with traffic');
+is([transit.travelMode, 'routingPreference' in transit], ['TRANSIT', false], 'transit without (it takes none)');
+is(drive.departureTime, '2026-12-14T13:00:00.000Z', 'both leave at the rush hour');
+is(
+  drive.origins[0].waypoint.location.latLng,
+  { latitude: HOME.lat, longitude: HOME.lon },
+  'from the home, by its point'
+);
+
+/* ---- Google: what the server lets in ------------------------------------ */
+
+const onMessage = ['111111', '222222'];
+is(
+  cleanHomePoints([{ mls: '111111', lat: 42.3294441, lon: -71.192504 }], onMessage),
+  [{ mls: '111111', lat: 42.32944, lon: -71.1925 }],
+  'a home on the message, inside Massachusetts, is let through, to five decimals'
+);
+is(cleanHomePoints([{ mls: '999999', lat: 42.33, lon: -71.19 }], onMessage), null, 'a home not on the message refuses the whole request');
+is(cleanHomePoints([{ mls: '111111', lat: 42.33, lon: -71.19 }, { mls: '111111', lat: 42.33, lon: -71.19 }], onMessage), null, 'as does the same home twice');
+is(cleanHomePoints([{ mls: '111111', lat: 40.7, lon: -74 }], onMessage), null, 'and a point outside Massachusetts');
+is(cleanHomePoints([{ mls: '111111', lat: '42.33', lon: -71.19 }], onMessage), null, 'and a coordinate that is not a number');
+is(cleanHomePoints([], onMessage), null, 'and none at all');
+is(
+  cleanHomePoints(
+    Array.from({ length: MAX_POINTS + 1 }, (_, i) => ({ mls: String(100000 + i), lat: 42.33, lon: -71.19 })),
+    Array.from({ length: MAX_POINTS + 1 }, (_, i) => String(100000 + i))
+  ),
+  null,
+  'and more homes than one question may be about'
+);
+
+/* ---- The language the page is written in -------------------------------- */
+
+const langRow = { clients: [], homes: [], note: null, places: [], created_at: '2026-12-09T00:00:00Z' };
+is(pageOf({ ...langRow, language: 'vi' }).language, 'vi', 'a Vietnamese message makes a Vietnamese page');
+is(pageOf({ ...langRow, language: 'fr' }).language, 'en', 'anything else is English');
+is(pageOf(langRow).language, 'en', 'and so is a message from before there was a choice');
+
+for (const [code, words] of Object.entries(CARD_STATUSES_VI)) {
+  is(words, statusLabel(code, 'vi'), `the card on the page and Kevin's text call ${code} the same in Vietnamese`);
+}
 
 if (failures > 0) {
   console.error(`\n${failures} failed.`);

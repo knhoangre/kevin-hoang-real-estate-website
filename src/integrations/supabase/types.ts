@@ -2008,8 +2008,10 @@ export type Database = {
         Row: {
           clients: NonNullable<Json>
           created_at: string
+          criteria: Json | null
           homes: NonNullable<Json>
           id: string
+          language: string
           note: string | null
           open_count: number
           opened_at: string | null
@@ -2022,8 +2024,10 @@ export type Database = {
         Insert: {
           clients?: NonNullable<Json>
           created_at?: string
+          criteria?: Json | null
           homes: NonNullable<Json>
           id?: string
+          language?: string
           note?: string | null
           open_count?: number
           opened_at?: string | null
@@ -2035,8 +2039,10 @@ export type Database = {
         Update: {
           clients?: NonNullable<Json>
           created_at?: string
+          criteria?: Json | null
           homes?: NonNullable<Json>
           id?: string
+          language?: string
           note?: string | null
           open_count?: number
           opened_at?: string | null

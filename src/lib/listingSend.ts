@@ -118,7 +118,7 @@ const isBlank = (p: PersonFields) => !p.name.trim() && !p.email.trim() && !p.pho
  * screen still describes the form. Blank rows and `contactId` are left out: a
  * spare empty line is not an edit, and contactId is the database's to write.
  */
-export const draftKey = (people: PersonFields[], homes: SendHome[], note: string): string =>
+export const draftKey = (people: PersonFields[], homes: SendHome[], note: string, language: string = 'en'): string =>
   JSON.stringify({
     // Tidied the way the database tidies them, so saving is not itself a change.
     people: people
@@ -126,6 +126,8 @@ export const draftKey = (people: PersonFields[], homes: SendHome[], note: string
       .map((p) => [p.id, p.name.trim(), p.email.trim().toLowerCase(), p.phone.trim()]),
     homes: homes.map((h) => h.mlsNumber),
     note: note.trim(),
+    // The client's page is written in it, so switching it is an edit to save.
+    language,
   });
 
 /**

@@ -22,6 +22,17 @@ import {
 } from '../supabase/functions/_shared/listingSend.ts';
 import type { EmailListing } from '../supabase/functions/_shared/listingEmail.ts';
 import {
+  BLANK_CRITERIA,
+  codesFor,
+  criteriaFrom,
+  criteriaLine,
+  featureFilter,
+  featureLine,
+  isBlankCriteria,
+  shortMoney,
+  typesFor,
+} from '../src/lib/listingFinder.ts';
+import {
   MAX_HOMES,
   NOT_AVAILABLE,
   NO_CLIENT,
@@ -472,6 +483,86 @@ is(
   'Work: 55 Fruit St, Boston, MA 02114 · 1 Main St, Newton',
   'places as the client named them, and the address alone when they did not'
 );
+
+/* ---- In Vietnamese ------------------------------------------------------- */
+
+const viPage = renderText(
+  ['Tammy Nguyen', 'Matthew'],
+  null,
+  [home(), home({ mls_number: '1234567', status: 'CTG', list_price: null })],
+  'https://kevinhoang.co/picks?k=abc',
+  'vi'
+).split('\n');
+is(viPage[0], 'Chào Tammy và Matthew, đây là 2 căn nhà anh/chị có thể quan tâm:', 'the text greets both, by first name, as anh/chị');
+is(viPage[3], '170 Gore St Unit 417, Cambridge · Giá liên hệ · Đã nhận lời mua, còn điều kiện', 'no price and a contingent status, in Vietnamese');
+is(viPage[viPage.length - 1], 'Anh/chị muốn đi xem căn nào thì cứ báo nhé.', 'and it ends asking which to see');
+lacks(viPage.join('\n'), 'tôi', 'no first-person pronoun: Kevin is named instead');
+const viRental = renderText(['Tammy'], null, [home({ prop_type: 'RN', list_price: 3200, half_baths: 1 })], null, 'vi');
+has(viRental, 'Chào Tammy, đây là một căn nhà anh/chị có thể quan tâm:', 'one home is "một căn nhà"');
+has(viRental, '$3,200/tháng · 2 phòng ngủ · 1 phòng tắm, 1 phòng vệ sinh · 900 sq ft', 'a rent is per tháng, and a half bath is a phòng vệ sinh');
+is(renderText([], null, [home()], null, 'vi').split('\n')[0], 'Chào anh/chị, đây là một căn nhà anh/chị có thể quan tâm:', 'nobody named is anh/chị');
+const viEmail = renderEmailText([], null, [home()], 'https://kevinhoang.co/picks?k=abc', 'vi');
+has(viEmail, 'MLS 73568135 · Niêm yết bởi Compass', 'the email still names the listing office, in Vietnamese');
+has(viEmail, 'Thân mến,', 'and signs off');
+is(subjectFor([home()], 'vi'), 'Một căn nhà anh/chị có thể quan tâm: 170 Gore St Unit 417, Cambridge', 'a one-home subject in Vietnamese');
+is(subjectFor([home(), home()], 'vi'), '2 căn nhà anh/chị có thể quan tâm', 'and several');
+const viHtml = renderHtml(['Tammy'], '<b>x</b>', [home()], 'https://kevinhoang.co/picks?k=abc', 'vi');
+has(viHtml, '<html lang="vi">', 'the email says it is Vietnamese');
+has(viHtml, '&lt;b&gt;x&lt;/b&gt;', 'and still escapes the note');
+has(viHtml, 'Xem căn nhà này', "the card's button is in Vietnamese");
+lacks(viHtml, 'View this home', 'and nothing of the English is left');
+is(availabilityNote('UAG', 'vi'), 'Đã ký hợp đồng mua bán', 'under agreement');
+is(availabilityNote('ACT', 'vi'), null, 'an available home needs no note in either language');
+is(renderText(['Sam'], null, [home()], null, 'en'), renderText(['Sam'], null, [home()]), 'English is what it always was');
+
+const draftPerson = [person('Sam Lee', 'sam@example.com')];
+is(draftKey(draftPerson, [sendHome('1')], 'x'), draftKey(draftPerson, [sendHome('1')], 'x', 'en'), 'a draft is English unless it says otherwise');
+is(
+  draftKey(draftPerson, [sendHome('1')], 'x') === draftKey(draftPerson, [sendHome('1')], 'x', 'vi'),
+  false,
+  'and switching the language is a change to save'
+);
+
+/* ---- Kevin's search ------------------------------------------------------- */
+
+is(typesFor(BLANK_CRITERIA), ['SF', 'CC', 'MF'], 'for sale with no type picked is every kind of home');
+is(typesFor({ ...BLANK_CRITERIA, kind: 'rent', types: ['SF'] }), ['RN'], 'for rent is rentals, whatever was picked for sale');
+is(codesFor('HEATING', 'SF', ['Gas']).length > 0, true, 'gas heat has a code on a single-family');
+is(codesFor('COOLING', 'RN', ['Central Air']), [], 'and a rental has no A/C codes at all');
+is(featureFilter(BLANK_CRITERIA), { or: null, impossible: false }, 'nothing asked, no filter');
+is(
+  featureFilter({ ...BLANK_CRITERIA, types: ['SF'], ac: 'central', heat: ['gas'] }).or,
+  'and(prop_type.eq.SF,cooling.match."(^|,)(A)(,|$)",heating.match."(^|,)(N)(,|$)")',
+  'central air and gas on a single-family are its own codes, matched whole within the list'
+);
+is(
+  featureFilter({ ...BLANK_CRITERIA, ac: 'central' }).or?.split('),and(').length,
+  3,
+  'with no type picked, one branch per kind, since each kind has its own codes'
+);
+is(
+  featureFilter({ ...BLANK_CRITERIA, kind: 'rent', ac: 'central', heat: ['gas'] }).or,
+  'and(prop_type.eq.RN,heating.match."(^|,)(C)(,|$)")',
+  'a rental search ignores A/C, which rentals do not record, and keeps the heat'
+);
+is(featureLine({ prop_type: 'SF', cooling: 'A', heating: 'N', garage_spaces: 2 }), 'Central air · Gas heat · 2-car garage', "a home's features read back in words");
+is(featureLine({ prop_type: 'CC', cooling: 'A', heating: 'I', garage_spaces: 1 }), 'Central air · Gas heat · 1-car garage', "a condo's codes are a condo's (gas is I there, N on a house)");
+is(featureLine({ prop_type: 'RN', cooling: 'A', heating: 'C' }), 'Gas heat', 'and a rental says nothing about A/C');
+is(
+  criteriaLine({ ...BLANK_CRITERIA, types: ['SF', 'CC'], towns: ['Newton'], minPrice: 800000, maxPrice: 1200000, beds: 3, ac: 'central', heat: ['gas'] }),
+  'Single family or Condo · Newton · $800k–$1.2M · 3+ bed · Central air · Gas heat',
+  'a search in one line'
+);
+is(criteriaLine({ ...BLANK_CRITERIA, kind: 'rent', maxPrice: 3500, ac: 'central' }), 'For rent · up to $3,500/mo', 'a rent is written out, and A/C is not claimed for it');
+is([shortMoney(3500), shortMoney(850000), shortMoney(1250000)], ['$3,500', '$850k', '$1.25M'], 'money, short');
+is(
+  criteriaFrom({ kind: 'lease', types: ['SF', 'XX', 'SF'], towns: [' Newton ', 'Newton', 5], minPrice: '$800,000', beds: -1, ac: 'yes', heat: ['gas', 'coal'], garage: 'true', sort: 'random' }),
+  { ...BLANK_CRITERIA, types: ['SF'], towns: ['Newton'], minPrice: 800000, heat: ['gas'] },
+  'a saved search is read back defensively: anything it does not recognise is dropped, never thrown'
+);
+is(criteriaFrom('nonsense'), BLANK_CRITERIA, 'and something that is not a search at all is a blank one');
+is(isBlankCriteria({ ...BLANK_CRITERIA, sort: 'newest' }), true, 'a sort alone asks nothing');
+is(isBlankCriteria({ ...BLANK_CRITERIA, garage: true }), false, 'a garage does');
 
 if (failures > 0) {
   console.error(`\n${failures} failed`);

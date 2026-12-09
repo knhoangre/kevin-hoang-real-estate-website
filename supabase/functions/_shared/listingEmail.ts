@@ -176,10 +176,22 @@ export const fetchEmailListing = async (db: Db, mls: unknown): Promise<EmailList
   }
 };
 
+/**
+ * The language a message is written in. English unless a Send listings message
+ * says Vietnamese (Kevin, 2026-12-09); the open-house and showing emails never
+ * pass one, so they are unchanged. Prices, addresses and "sq ft" stay as they
+ * are written here: a Vietnamese reader in Massachusetts reads the same listing.
+ */
+export type Lang = 'en' | 'vi';
+
+export const isLang = (value: unknown): value is Lang => value === 'en' || value === 'vi';
+
 /** Mirror of `formatPrice`. */
-export const formatPrice = (value: number | null): string =>
+export const formatPrice = (value: number | null, lang: Lang = 'en'): string =>
   value === null
-    ? 'Price on request'
+    ? lang === 'vi'
+      ? 'Giá liên hệ'
+      : 'Price on request'
     : new Intl.NumberFormat('en-US', {
         style: 'currency',
         currency: 'USD',
@@ -210,19 +222,62 @@ const STATUS_LABELS: Record<string, string> = {
   RNT: 'Rented',
 };
 
-export const statusLabel = (code: string | null): string | null =>
-  code ? STATUS_LABELS[code.trim().toUpperCase()] ?? code : null;
+/**
+ * The same codes in Vietnamese. "Rao" (listed) rather than "bán" (for sale),
+ * because the same labels go on rentals. Under agreement is a signed purchase
+ * and sale agreement that has not closed; contingent is an accepted offer with
+ * conditions still open.
+ */
+const STATUS_LABELS_VI: Record<string, string> = {
+  ACT: 'Đang rao',
+  NEW: 'Mới rao',
+  BOM: 'Rao lại',
+  PCG: 'Đổi giá',
+  EXT: 'Gia hạn',
+  RAC: 'Rao lại',
+  CSO: 'Sắp rao',
+  CTG: 'Đã nhận lời mua, còn điều kiện',
+  UAG: 'Đã ký hợp đồng mua bán',
+  SLD: 'Đã bán',
+  RNT: 'Đã cho thuê',
+};
+
+export const statusLabel = (code: string | null, lang: Lang = 'en'): string | null => {
+  if (!code) return null;
+  const key = code.trim().toUpperCase();
+  return (lang === 'vi' ? STATUS_LABELS_VI[key] : STATUS_LABELS[key]) ?? code;
+};
 
 /** "216 Tremont Street Unit 216, Newton, MA 02458" */
 export const listingAddressLine = (l: EmailListing): string =>
   [l.address, l.town, [l.state, l.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
 
+/** "/mo" after a rent, in either language. */
+export const perMonth = (l: Pick<EmailListing, 'prop_type'>, lang: Lang = 'en'): string =>
+  l.prop_type === 'RN' ? (lang === 'vi' ? '/tháng' : '/mo') : '';
+
+/**
+ * Baths in Vietnamese: a full bath is a phòng tắm, a half bath (a toilet and a
+ * sink) a phòng vệ sinh. "2 phòng tắm, 1 phòng vệ sinh", never the trade's "2.1".
+ */
+export const formatBathsVi = (full: number | null, half: number | null): string => {
+  const f = full ?? 0;
+  const h = half ?? 0;
+  return [f > 0 || h === 0 ? `${f} phòng tắm` : null, h > 0 ? `${h} phòng vệ sinh` : null]
+    .filter(Boolean)
+    .join(', ');
+};
+
 /** "$1,250,000 · 4 bed · 2 full, 1 half bath · 2,400 sq ft" — only what is known. */
-export const listingFactsLine = (l: EmailListing): string =>
+export const listingFactsLine = (l: EmailListing, lang: Lang = 'en'): string =>
   [
-    `${formatPrice(l.list_price)}${l.prop_type === 'RN' ? '/mo' : ''}`,
-    l.bedrooms !== null ? `${l.bedrooms} bed` : null,
-    l.full_baths !== null ? `${formatBaths(l.full_baths, l.half_baths)} bath` : null,
+    `${formatPrice(l.list_price, lang)}${perMonth(l, lang)}`,
+    l.bedrooms !== null ? (lang === 'vi' ? `${l.bedrooms} phòng ngủ` : `${l.bedrooms} bed`) : null,
+    l.full_baths !== null
+      ? lang === 'vi'
+        ? formatBathsVi(l.full_baths, l.half_baths)
+        : `${formatBaths(l.full_baths, l.half_baths)} bath`
+      : null,
     l.living_area !== null ? `${Number(l.living_area).toLocaleString('en-US')} sq ft` : null,
   ]
     .filter(Boolean)
@@ -237,11 +292,12 @@ export const listingFactsLine = (l: EmailListing): string =>
  */
 export const listingCardHtml = (
   l: EmailListing,
-  opts: { source?: string; cta?: string } = {}
+  opts: { source?: string; cta?: string; lang?: Lang } = {}
 ): string => {
+  const lang = opts.lang ?? 'en';
   const url = escapeHtml(listingUrl(l, opts.source));
   const hasPhoto = (l.photo_count ?? 0) > 0;
-  const status = statusLabel(l.status);
+  const status = statusLabel(l.status, lang);
   const cta = escapeHtml(opts.cta ?? 'See photos, price history and details');
 
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e5e5e5;">
@@ -256,7 +312,7 @@ export const listingCardHtml = (
     <a href="${url}" style="color:#1a1a1a;text-decoration:none;">${escapeHtml(listingAddressLine(l))}</a>
   </td></tr>
   <tr><td style="padding:0 22px 4px 22px;font-family:Inter,Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#444444;">
-    ${escapeHtml(listingFactsLine(l))}${status ? ` · ${escapeHtml(status)}` : ''}
+    ${escapeHtml(listingFactsLine(l, lang))}${status ? ` · ${escapeHtml(status)}` : ''}
   </td></tr>
   <tr><td style="padding:14px 22px 6px 22px;">
     <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
@@ -267,8 +323,14 @@ export const listingCardHtml = (
   </td></tr>
   <tr><td style="padding:10px 22px 18px 22px;font-family:Inter,Arial,Helvetica,sans-serif;font-size:11px;line-height:1.5;color:#888888;">
     MLS #${escapeHtml(l.mls_number)}${
-      l.office_name ? ` · Listing courtesy of ${escapeHtml(l.office_name)}` : ''
-    } · Information from MLS PIN, deemed reliable but not guaranteed.
+      l.office_name
+        ? ` · ${lang === 'vi' ? 'Niêm yết bởi' : 'Listing courtesy of'} ${escapeHtml(l.office_name)}`
+        : ''
+    } · ${
+      lang === 'vi'
+        ? 'Thông tin từ MLS PIN, được xem là đáng tin cậy nhưng không bảo đảm.'
+        : 'Information from MLS PIN, deemed reliable but not guaranteed.'
+    }
   </td></tr>
 </table>`;
 };

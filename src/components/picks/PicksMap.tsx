@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type * as Leaflet from 'leaflet';
-import type { BusNearby, ClientPlace, LatLon, Place, TransitLine } from '@/lib/picks';
+import type { BusNearby, ClientPlace, Lang, LatLon, Place, TransitLine } from '@/lib/picks';
 import { placeName } from '@/lib/picks';
+import { homePin, placePin } from '@/components/picks/pins';
 
 /**
  * The map on a client's /picks page: the homes Kevin sent, numbered as their
@@ -31,6 +32,12 @@ export interface MapHome {
   point: LatLon | null;
   /** "12 Elm St, Newton · $1,250,000", for the pin's label. */
   label: string;
+  /**
+   * 'pick' (the default) is a home on the message, in champagne. 'result' is a
+   * search result on Kevin's own page that is not on it yet, in white, so the
+   * two read apart on one map.
+   */
+  tone?: 'pick' | 'result';
 }
 
 export interface MapNearby {
@@ -63,6 +70,10 @@ interface Props {
   focus: { mls: string } | null;
   onSelect: (mls: string) => void;
   className?: string;
+  /** What a screen reader is told the map is. */
+  label?: string;
+  /** The page's language, for the words in the map's own labels. */
+  lang?: Lang;
 }
 
 const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -77,17 +88,6 @@ const HIGHWAY = '#006b3f';
 const escape = (text: string) =>
   text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-const homePin = (n: number, selected: boolean) =>
-  `<span style="display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9999px;` +
-  `background:${selected ? '#0d0d0f' : '#c5a572'};color:${selected ? '#c5a572' : '#0d0d0f'};` +
-  `border:2px solid ${selected ? '#c5a572' : '#0d0d0f'};font:700 13px/1 Inter,Arial,sans-serif;` +
-  `box-shadow:0 2px 6px rgba(0,0,0,.35);">${n}</span>`;
-
-const placePin = () =>
-  `<span style="display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9999px;` +
-  `background:#0d0d0f;color:#c5a572;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);` +
-  `font:16px/1 Arial,sans-serif;">&#9733;</span>`;
-
 /** Centred on its point from inside a 0x0 icon, so it needs no measured size. */
 const exitSign = (text: string) =>
   `<span style="position:absolute;left:0;top:0;transform:translate(-50%,-50%);display:inline-block;white-space:nowrap;padding:2px 6px;border-radius:4px;background:${HIGHWAY};` +
@@ -95,7 +95,21 @@ const exitSign = (text: string) =>
     text
   )}</span>`;
 
-const PicksMap = ({ homes, settled, places, lines, stations, nearby, layers, selected, focus, onSelect, className = '' }: Props) => {
+const PicksMap = ({
+  homes,
+  settled,
+  places,
+  lines,
+  stations,
+  nearby,
+  layers,
+  selected,
+  focus,
+  onSelect,
+  className = '',
+  label = 'Map of the homes, with transit, restaurants and highways nearby',
+  lang = 'en',
+}: Props) => {
   const box = useRef<HTMLDivElement>(null);
   const leaflet = useRef<typeof Leaflet | null>(null);
   const map = useRef<Leaflet.Map | null>(null);
@@ -186,8 +200,10 @@ const PicksMap = ({ homes, settled, places, lines, stations, nearby, layers, sel
           seen.add(stop.id);
           L.circleMarker([stop.lat, stop.lon], { radius: 4, color: '#0d0d0f', weight: 1, fillColor: BUS, fillOpacity: 1 })
             .bindTooltip(
-              `<strong>${escape(stop.name)}</strong><br>Bus stop${
-                bus?.routes.length ? ` · routes near here: ${escape(bus.routes.join(', '))}` : ''
+              `<strong>${escape(stop.name)}</strong><br>${lang === 'vi' ? 'Trạm xe buýt' : 'Bus stop'}${
+                bus?.routes.length
+                  ? ` · ${lang === 'vi' ? 'các tuyến gần đây' : 'routes near here'}: ${escape(bus.routes.join(', '))}`
+                  : ''
               }`
             )
             .addTo(g);
@@ -232,6 +248,7 @@ const PicksMap = ({ homes, settled, places, lines, stations, nearby, layers, sel
         }
       }
     });
+    // The language is fixed for the visit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, homes, nearby]);
 
@@ -244,10 +261,10 @@ const PicksMap = ({ homes, settled, places, lines, stations, nearby, layers, sel
         if (!home.point) continue;
         const isSelected = home.mls === selected;
         L.marker([home.point.lat, home.point.lon], {
-          icon: L.divIcon({ html: homePin(home.n, isSelected), className: '', iconSize: [30, 30], iconAnchor: [15, 15] }),
+          icon: L.divIcon({ html: homePin(home.n, isSelected, home.tone), className: '', iconSize: [30, 30], iconAnchor: [15, 15] }),
           title: `${home.n}. ${home.label}`,
           alt: `${home.n}. ${home.label}`,
-          zIndexOffset: isSelected ? 2000 : 1000,
+          zIndexOffset: isSelected ? 2000 : home.tone === 'result' ? 900 : 1000,
           riseOnHover: true,
         })
           .bindTooltip(`<strong>${home.n}.</strong> ${escape(home.label)}`, { direction: 'top', offset: [0, -14] })
@@ -314,7 +331,7 @@ const PicksMap = ({ homes, settled, places, lines, stations, nearby, layers, sel
       ref={box}
       className={`isolate z-0 overflow-hidden rounded-xl border border-gray-200 bg-[#eceae4] ${className}`}
       role="region"
-      aria-label="Map of the homes, with transit, restaurants and highways nearby"
+      aria-label={label}
     />
   );
 };

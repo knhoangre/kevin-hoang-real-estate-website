@@ -26,6 +26,22 @@ import {
 
 export type { LatLon, Place };
 
+/**
+ * The page's language: the message's, chosen by Kevin (2026-12-09). Station,
+ * street and line names stay as they are written on the signs; the words around
+ * them, and the miles, are translated.
+ */
+export type Lang = 'en' | 'vi';
+
+export const isLang = (value: unknown): value is Lang => value === 'en' || value === 'vi';
+
+/** "0.4 mi" as the page writes it: "0.4 dặm" in Vietnamese, "dưới 0.1 dặm" for very near. */
+export const localMiles = (text: string, lang: Lang): string =>
+  lang === 'vi' ? text.replace(/^under /, 'dưới ').replace(/\bmi\b/g, 'dặm') : text;
+
+/** Miles as a number, in the page's language. */
+export const milesText = (miles: number, lang: Lang = 'en'): string => localMiles(formatMiles(miles), lang);
+
 /* -------------------------------------------------------------------------- */
 /* Who it is for                                                               */
 /* -------------------------------------------------------------------------- */
@@ -37,15 +53,21 @@ export type { LatLon, Place };
  */
 export const picksUrl = (key: string): string => `https://www.kevinhoang.co/picks?k=${key}`;
 
-/** "Tammy", "Tammy and Matthew", "Tammy, Matthew and Linh". */
-export const joinNames = (names: string[]): string =>
+/** "Tammy", "Tammy and Matthew", "Tammy, Matthew and Linh" ("và" in Vietnamese). */
+export const joinNames = (names: string[], lang: Lang = 'en'): string =>
   names.length <= 1
     ? names[0] ?? ''
-    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+    : `${names.slice(0, -1).join(', ')} ${lang === 'vi' ? 'và' : 'and'} ${names[names.length - 1]}`;
 
 /** The page's h1. First names only: that is all the page is ever sent. */
-export const pageHeading = (names: string[]): string =>
-  names.length > 0 ? `Homes for ${joinNames(names)}` : 'Homes for you';
+export const pageHeading = (names: string[], lang: Lang = 'en'): string =>
+  lang === 'vi'
+    ? names.length > 0
+      ? `Nhà chọn cho ${joinNames(names, lang)}`
+      : 'Nhà chọn cho anh/chị'
+    : names.length > 0
+      ? `Homes for ${joinNames(names)}`
+      : 'Homes for you';
 
 /* -------------------------------------------------------------------------- */
 /* The places a client types                                                   */
@@ -149,15 +171,21 @@ export const nearestStations = (platforms: MbtaStop[], home: LatLon, count = 2):
   transitFrom(platforms, home).slice(0, count);
 
 /** A station as one line: "Newton Centre · Green Line · 0.4 mi". */
-export const stationLine = (station: Place): string =>
-  [station.name, station.note, station.distance].filter(Boolean).join(' · ');
+export const stationLine = (station: Place, lang: Lang = 'en'): string =>
+  [station.name, station.note, localMiles(station.distance, lang)].filter(Boolean).join(' · ');
 
 /** The nearest exit of each highway, nearest first. */
 export const nearestExits = (features: ArcFeature[], home: LatLon): Place[] => highwaysFrom(features, home);
 
-/** "I-95 (Route 128) · Exit 20 · 1.8 mi" */
-export const exitLine = (exit: Place): string =>
-  [exit.name, exit.note.split(' · ')[0], exit.distance].filter(Boolean).join(' · ');
+/** "I-95 (Route 128) · Exit 20 · 1.8 mi" ("Lối ra 20 · 1.8 dặm" in Vietnamese). */
+export const exitLine = (exit: Place, lang: Lang = 'en'): string =>
+  [
+    exit.name,
+    lang === 'vi' ? exit.note.split(' · ')[0].replace(/^Exit\b/, 'Lối ra') : exit.note.split(' · ')[0],
+    localMiles(exit.distance, lang),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
 /** Restaurants and cafés, nearest first, a chain counted once. */
 export const nearbyDining = (features: PhotonFeature[], home: LatLon): Place[] =>
@@ -169,13 +197,140 @@ export const diningWithin = (dining: Place[], home: LatLon, miles: number = NEAR
     .length;
 
 /** "12 restaurants & cafés within ½ mi", or the nearest one when none are that close. */
-export const diningLine = (dining: Place[], home: LatLon): string | null => {
+export const diningLine = (dining: Place[], home: LatLon, lang: Lang = 'en'): string | null => {
   if (dining.length === 0) return null;
   const close = diningWithin(dining, home);
-  if (close === 0) return `Nearest restaurant: ${dining[0].name}, ${dining[0].distance}`;
+  if (close === 0) {
+    return lang === 'vi'
+      ? `Nhà hàng gần nhất: ${dining[0].name}, ${localMiles(dining[0].distance, lang)}`
+      : `Nearest restaurant: ${dining[0].name}, ${dining[0].distance}`;
+  }
   // placesFromPhoton keeps twelve, so twelve close means "at least".
   const count = close >= 12 ? '12+' : String(close);
+  if (lang === 'vi') return `${count} nhà hàng và quán cà phê trong vòng ½ dặm`;
   return `${count} ${close === 1 ? 'restaurant or café' : 'restaurants & cafés'} within ½ mi`;
+};
+
+/**
+ * Google's count of restaurants around a home (the box in _shared/googleMaps.ts,
+ * the area of a half-mile circle). Sixty is as many as Google will list, so
+ * sixty means "at least".
+ */
+export const DINING_MAX = 60;
+
+/** How many homes one question to Google may be about (MAX_POINTS on the server). */
+export const GOOGLE_HOMES_MAX = 20;
+
+export const googleDiningLine = (count: number, lang: Lang = 'en'): string => {
+  const shown = count >= DINING_MAX ? `${DINING_MAX}+` : String(count);
+  if (lang === 'vi') {
+    return count === 0 ? 'Không có nhà hàng nào trong vòng khoảng ½ dặm' : `${shown} nhà hàng trong vòng khoảng ½ dặm`;
+  }
+  if (count === 0) return 'No restaurants within about ½ mi';
+  return `${shown} ${count === 1 ? 'restaurant' : 'restaurants'} within about ½ mi`;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Travel times, from Google                                                   */
+/* -------------------------------------------------------------------------- */
+
+export interface Trip {
+  minutes: number;
+  miles: number | null;
+}
+
+export interface TripPair {
+  drive: Trip | null;
+  transit: Trip | null;
+}
+
+/** "38 min", "1 hr 5 min" ("38 phút", "1 giờ 5 phút"). */
+export const minutesText = (minutes: number, lang: Lang = 'en'): string => {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (lang === 'vi') return h > 0 ? `${h} giờ${m > 0 ? ` ${m} phút` : ''}` : `${m} phút`;
+  return h > 0 ? `${h} hr${m > 0 ? ` ${m} min` : ''}` : `${m} min`;
+};
+
+/**
+ * A home's trip to one place, in one line: "38 min drive · 52 min by transit ·
+ * 9.8 mi by road". Null when Google gave neither, and the page falls back to the
+ * straight line.
+ */
+export const tripLine = (pair: TripPair | null | undefined, lang: Lang = 'en'): string | null => {
+  if (!pair || (!pair.drive && !pair.transit)) return null;
+  const parts: string[] = [];
+  if (pair.drive) parts.push(`${minutesText(pair.drive.minutes, lang)} ${lang === 'vi' ? 'lái xe' : 'drive'}`);
+  if (pair.transit) {
+    parts.push(`${minutesText(pair.transit.minutes, lang)} ${lang === 'vi' ? 'đi tàu/xe buýt' : 'by transit'}`);
+  } else if (pair.drive) {
+    parts.push(lang === 'vi' ? 'không có tuyến tàu/xe buýt' : 'no transit route');
+  }
+  if (pair.drive?.miles !== null && pair.drive?.miles !== undefined) {
+    parts.push(lang === 'vi' ? `quãng đường ${milesText(pair.drive.miles, lang)}` : `${milesText(pair.drive.miles)} by road`);
+  }
+  return parts.join(' · ');
+};
+
+/**
+ * Which places a set of travel times is for, written as the server writes it:
+ * the server keeps coordinates to five places, so a place the page has not saved
+ * yet (still being typed in) never matches, and times for Work are never shown
+ * under School after the client reorders or removes one.
+ */
+const round5 = (n: number): number => Math.round(n * 1e5) / 1e5;
+export const placeSignature = (places: Pick<ClientPlace, 'lat' | 'lon'>[]): string[] =>
+  places.map((p) => `${round5(p.lat)},${round5(p.lon)}`);
+
+/** The server's answer to `commute`, read defensively, or null when it is not for these places. */
+export const tripsFor = (
+  answer: { places?: unknown; trips?: unknown },
+  places: Pick<ClientPlace, 'lat' | 'lon'>[]
+): Record<string, (TripPair | null)[]> | null => {
+  const want = placeSignature(places);
+  const got = Array.isArray(answer.places) ? answer.places : null;
+  if (!got || got.length !== want.length || got.some((p, i) => p !== want[i])) return null;
+  if (!answer.trips || typeof answer.trips !== 'object') return null;
+  const trip = (raw: unknown): Trip | null => {
+    if (!raw || typeof raw !== 'object') return null;
+    const { minutes, miles } = raw as Record<string, unknown>;
+    if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes < 0) return null;
+    return { minutes, miles: typeof miles === 'number' && Number.isFinite(miles) ? miles : null };
+  };
+  const out: Record<string, (TripPair | null)[]> = {};
+  for (const [mls, list] of Object.entries(answer.trips as Record<string, unknown>)) {
+    if (!Array.isArray(list)) continue;
+    out[mls] = want.map((_, j) => {
+      const entry = list[j];
+      if (!entry || typeof entry !== 'object') return null;
+      const { drive, transit } = entry as Record<string, unknown>;
+      const pair = { drive: trip(drive), transit: trip(transit) };
+      return pair.drive || pair.transit ? pair : null;
+    });
+  }
+  return out;
+};
+
+/**
+ * Homes quickest to a place first: by the drive at rush hour where Google gave
+ * one, by the straight line otherwise. Stable, and a home with neither goes last.
+ */
+export const sortByTrip = <T extends { mls: string; point: LatLon | null }>(
+  items: T[],
+  place: ClientPlace,
+  driveMinutes: (mls: string) => number | null
+): T[] => {
+  const anyTimes = items.some((item) => driveMinutes(item.mls) !== null);
+  if (!anyTimes) return sortByPlace(items, place);
+  return items
+    .map((item, i) => ({ item, i, by: driveMinutes(item.mls) }))
+    .sort((a, b) => {
+      if (a.by === null && b.by === null) return a.i - b.i;
+      if (a.by === null) return 1;
+      if (b.by === null) return -1;
+      return a.by - b.by || a.i - b.i;
+    })
+    .map((entry) => entry.item);
 };
 
 /* -------------------------------------------------------------------------- */
@@ -244,13 +399,14 @@ export const busNearby = (stops: MbtaBusStop[], routes: MbtaRoute[], home: LatLo
 };
 
 /** "Bus 52, 59 · stop 0.1 mi", or null with no stop close enough. */
-export const busLine = (bus: BusNearby | null): string | null => {
+export const busLine = (bus: BusNearby | null, lang: Lang = 'en'): string | null => {
   if (!bus || bus.stops.length === 0) return null;
-  const nearest = formatMiles(bus.stops[0].miles);
-  if (bus.routes.length === 0) return `Bus stop ${nearest}`;
+  const nearest = milesText(bus.stops[0].miles, lang);
+  if (bus.routes.length === 0) return lang === 'vi' ? `Trạm xe buýt cách ${nearest}` : `Bus stop ${nearest}`;
   const shown = bus.routes.slice(0, 6);
   const more = bus.routes.length - shown.length;
-  return `Bus ${shown.join(', ')}${more > 0 ? ` +${more}` : ''} · stop ${nearest}`;
+  const routes = `${shown.join(', ')}${more > 0 ? ` +${more}` : ''}`;
+  return lang === 'vi' ? `Xe buýt ${routes} · trạm cách ${nearest}` : `Bus ${routes} · stop ${nearest}`;
 };
 
 /* -------------------------------------------------------------------------- */
@@ -408,8 +564,12 @@ export const goneLine = (home: { address: string; town: string; mlsNumber: strin
   [home.address, home.town].filter(Boolean).join(', ') || `MLS ${home.mlsNumber}`;
 
 /** "No longer listed: 12 Elm St, Newton and 9 Oak Ave, Needham" */
-export const goneNotice = (lines: string[]): string | null =>
-  lines.length === 0 ? null : `No longer listed: ${joinNames(lines)}.`;
+export const goneNotice = (lines: string[], lang: Lang = 'en'): string | null =>
+  lines.length === 0
+    ? null
+    : lang === 'vi'
+      ? `Không còn rao: ${joinNames(lines, lang)}.`
+      : `No longer listed: ${joinNames(lines)}.`;
 
 /** The address Google Maps is given for a home: street, town, state and ZIP. */
 export const homeAddress = (home: { address: string | null; town: string | null; state: string | null; zip: string | null }): string =>

@@ -9,7 +9,7 @@
  * note Kevin wrote to them, the homes and the places they typed, and nothing
  * else: not an email, not a phone number, not the row's id.
  */
-import { SITE_ORIGIN } from './listingEmail.ts';
+import { SITE_ORIGIN, isLang, type Lang } from './listingEmail.ts';
 
 /** 16 URL-safe characters: listing_send_key() in 20261209100000_listing_send_page. */
 export const SHARE_KEY = /^[A-Za-z0-9_-]{16}$/;
@@ -122,6 +122,44 @@ export const placesOf = (raw: unknown): PagePlace[] =>
   (Array.isArray(raw) ? raw : []).flatMap((entry) => cleanPlaces([entry]) ?? []).slice(0, MAX_PLACES);
 
 /* -------------------------------------------------------------------------- */
+/* Where the page says the homes are                                           */
+/* -------------------------------------------------------------------------- */
+
+/** A message holds at most twenty homes (MAX_HOMES in src/lib/listingSend.ts). */
+export const MAX_POINTS = 20;
+
+export interface HomePoint {
+  mls: string;
+  lat: number;
+  lon: number;
+}
+
+/**
+ * The homes' coordinates as the page sent them, for Google's restaurants and
+ * travel times — or null to refuse the request. The page works them out (our own
+ * geocodes, then the Commonwealth's locator), so the server takes them; what it
+ * will not take is a point for a home that is not on THIS message, or one
+ * outside Massachusetts. That keeps a working link from being a way to ask
+ * Google arbitrary questions on Kevin's allowance. All or nothing, like places.
+ */
+export const cleanHomePoints = (raw: unknown, onMessage: string[]): HomePoint[] | null => {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_POINTS) return null;
+  const allowed = new Set(onMessage);
+  const seen = new Set<string>();
+  const out: HomePoint[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') return null;
+    const { mls, lat, lon } = entry as Record<string, unknown>;
+    if (typeof mls !== 'string' || !allowed.has(mls) || seen.has(mls)) return null;
+    if (typeof lat !== 'number' || typeof lon !== 'number') return null;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !inBounds(lat, lon)) return null;
+    seen.add(mls);
+    out.push({ mls, lat: round5(lat), lon: round5(lon) });
+  }
+  return out;
+};
+
+/* -------------------------------------------------------------------------- */
 /* The answer                                                                  */
 /* -------------------------------------------------------------------------- */
 
@@ -130,6 +168,7 @@ export interface PageRow {
   homes: unknown;
   note: string | null;
   places: unknown;
+  language?: unknown;
   created_at: string;
 }
 
@@ -139,6 +178,8 @@ export interface Page {
   note: string | null;
   homes: PageHome[];
   places: PagePlace[];
+  /** The page is written in the message's language: English or Vietnamese. */
+  language: Lang;
   madeAt: string;
 }
 
@@ -149,5 +190,6 @@ export const pageOf = (row: PageRow): Page => ({
   note: row.note?.trim() ? row.note.trim() : null,
   homes: homesOf(row.homes),
   places: placesOf(row.places),
+  language: isLang(row.language) ? row.language : 'en',
   madeAt: row.created_at,
 });

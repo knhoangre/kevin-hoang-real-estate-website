@@ -37,7 +37,7 @@ node scripts/market-email-check.ts     # the monthly market email: sign-ups, who
 node scripts/valuation-request-check.ts # the /home-valuation request: what it must carry, its CRM source, escaping
 node scripts/contact-email-check.ts    # the contact forms' email to Kevin: where it came from, its buttons, escaping; --html out.html renders one
 node scripts/showing-reminders-check.ts # the morning showing reminders: which calendar events count, who is emailed, the message
-node scripts/send-listings-check.ts    # Send listings: what the text and email say about a home, what a paste adds
+node scripts/send-listings-check.ts    # Send listings: what the text and email say about a home (in English and Vietnamese), what a paste adds, the search's codes
 node scripts/picks-check.ts            # a client's /picks page: each home's lines, the T's lines, what the server lets in and out
 node scripts/search-filters-check.ts   # /search's buttons: old links, which ones combine, every market status reachable, the index predicates
 node scripts/site-visitors-check.ts    # /admin/visitors' labels and sentences, and who GA4 never counts (localhost, automated browsers, Kevin's devices)
@@ -2290,8 +2290,72 @@ are the server. `node scripts/picks-check.ts` runs both halves.
   the rest after it. A free MBTA key would lift the limit if it is ever needed.
 - **Names and distances only**, the booklet's rule: no schools, no ratings,
   nothing describing a neighbourhood.
+- **A message is in English or Vietnamese** (`listing_sends.language`, Kevin,
+  2026-12-09, "just in case they were Vietnamese"), and the text, the email and
+  the page all follow it: `listing-page` returns it with the homes. The
+  Vietnamese says "anh/chị" to the client and uses no first-person pronoun for
+  Kevin, which is the register that fits whoever reads it. Prices, addresses and
+  "sq ft" stay as written. The page's words are one `COPY` per language in
+  ListingPicks.tsx; a home's card takes `lang` and reads
+  [cardWords.ts](src/lib/cardWords.ts), whose Vietnamese statuses mirror
+  `STATUS_LABELS_VI` in listingEmail.ts (the check compares them). English is
+  every other caller's default, so `/search` and the open-house and showing
+  emails did not change.
+- **Google, capped at $0 — switched on by `SITE.googleMapsKey`, and off until
+  Kevin sets it.** The free sources missed restaurants Kevin knew were there,
+  and he found straight-line miles not good enough. With a key the page's map
+  is Google's ([GooglePicksMap](src/components/picks/GooglePicksMap.tsx)), the
+  restaurant count is Places Text Search asking for IDs only (free and
+  unlimited), and each place gets rush-hour drive and transit times from Route
+  Matrix (the next weekday, 8 AM Boston). Three of Google's rules decide the
+  shape, and [_shared/googleMaps.ts](supabase/functions/_shared/googleMaps.ts)
+  explains each one:
+  - **Google's results only on Google's map.** If the map fails (a bad key, a
+    blocked script, `gm_authFailure`), the page drops back to Leaflet AND to the
+    free sources, and asks Google for nothing more.
+  - **Nothing is stored.** The count and the times are asked per visit, by the
+    `dining` and `commute` actions of `listing-page`. Each needs a valid share
+    key, takes at most 20 homes, and reads the places from the row, never from
+    the request. Times carry the places' signature (`placeSignature`, rounded
+    coordinates), so a time can never appear under a place it was not asked for.
+  - **The cap is Google's daily quotas**, set by Kevin in the Cloud console;
+    past them Google refuses and the page shows straight-line miles. The browser
+    key is public like the GA4 id, restricted to kevinhoang.co and the Maps
+    JavaScript API. The server key is the `GOOGLE_MAPS_SERVER_KEY` function
+    secret; without it both actions answer `{configured: false}`.
+  With the key empty the Google branch is not in the build at all; that is how
+  the site shipped on 2026-12-09.
 - **Deploy order**: the migration, then `listing-page` and `send-listings`, then
-  the site.
+  the site. `20261210100000_listing_send_language` (language and the saved
+  search) went first, the same way.
+
+#### Finding homes for a client (the search on `/admin/send-listings`)
+
+Kevin asked on 2026-12-09 to narrow homes down for a client — single family, a
+price range, A/C, gas heat, square feet — and pick them on a map.
+[ListingFinder](src/components/admin/ListingFinder.tsx) is the form, list and
+map; [listingFinder.ts](src/lib/listingFinder.ts) is pure and turns the form into
+the question; [listingFinderFetch.ts](src/lib/listingFinderFetch.ts) asks it.
+`node scripts/send-listings-check.ts` covers the pure half.
+
+- **A/C and heat are codes, and the codes depend on the kind of home.** Gas heat
+  is N on a single-family, I on a condo or multi-family and C on a rental, so
+  the filter is one branch per type (`prop_type = SF AND heating has N`, OR …),
+  run in the database. A letter tested across every type would call a condo's
+  hot-water baseboard "gas". **Rentals have no A/C codes at all**, so A/C is
+  not offered for rent.
+- **The search is saved with the message** (`listing_sends.criteria`), so
+  opening a client brings back what Kevin last searched for them.
+  `criteriaFrom()` drops anything it does not recognise, so an old search still
+  opens.
+- **The search comes straight back to the finder as its `criteria` prop.** The
+  finder records what it just sent (`seen`) before calling `onSearched`. Without
+  that, the echo looked like a different client's search arriving and wiped the
+  results the moment they were found.
+- **The map is Leaflet on OpenStreetMap, never Google's**: it is opened all day
+  and costs nothing, and nothing on it is Google data. Gold pins are homes
+  already on the message.
+- Not an `AdminCard`, for the town list's sake (the same reason as Homes and Who).
 
 ### Marketing documents (`/admin/marketing`)
 

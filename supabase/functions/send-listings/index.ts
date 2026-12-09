@@ -12,6 +12,9 @@
  *            'homes' is a link per home. The email always carries the page's
  *            link above its cards.
  *
+ *            Both are written in the message's own `language`, English or
+ *            Vietnamese, which Kevin chooses on the page and is saved with it.
+ *
  *   send     Emails it to everyone on the row who has an address — one message,
  *            all of them on the To line — with Kevin on cc, and stamps `sent_at`.
  *
@@ -28,6 +31,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.38.4';
 import { fetchEmailListing, type EmailListing } from '../_shared/listingEmail.ts';
 import { pageUrl, isShareKey } from '../_shared/listingPage.ts';
 import {
+  isLang,
   isTextStyle,
   leftOutNotice,
   numbersOf,
@@ -97,7 +101,7 @@ serve(async (req) => {
 
     const { data: row, error: rowError } = await admin
       .from('listing_sends')
-      .select('id, clients, homes, note, share_key')
+      .select('id, clients, homes, note, share_key, language')
       .eq('id', id)
       .maybeSingle();
     if (rowError) {
@@ -125,12 +129,14 @@ serve(async (req) => {
     const people = peopleOf(row.clients);
     const names = people.map((p) => p.name);
     const note = row.note?.trim() || null;
-    const subject = subjectFor(homes);
+    // A row from before the column existed reads as English, which it was.
+    const lang = isLang(row.language) ? row.language : 'en';
+    const subject = subjectFor(homes, lang);
     // The client's own page (/picks). Every row has a key since
     // 20261209100000_listing_send_page; the check is for a row that somehow does not.
     const pageLink = isShareKey(row.share_key) ? pageUrl(row.share_key) : null;
-    const text = renderText(names, note, homes, style === 'page' ? pageLink : null);
-    const html = renderHtml(names, note, homes, pageLink);
+    const text = renderText(names, note, homes, style === 'page' ? pageLink : null, lang);
+    const html = renderHtml(names, note, homes, pageLink, lang);
 
     if (action === 'preview') {
       return json({ subject, text, html, notice });
@@ -162,7 +168,7 @@ serve(async (req) => {
       reply_to: AGENT.email,
       subject,
       html,
-      text: renderEmailText(names, note, homes, pageLink),
+      text: renderEmailText(names, note, homes, pageLink, lang),
     });
     // The SDK reports an API refusal in `error` rather than throwing, so a
     // bounced domain or a bad key would otherwise be reported as sent.

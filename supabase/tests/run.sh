@@ -144,6 +144,14 @@ psql_file "$REPO/supabase/migrations/20261209100000_listing_send_page.sql" -q 2>
 echo
 run_tests "$TESTS/listing_send_page_test.sql"
 
+# A message's language and the client's saved search, on the same rows.
+echo
+echo "Applying 20261210100000_listing_send_language"
+psql_file "$REPO/supabase/migrations/20261210100000_listing_send_language.sql" -q 2>&1 \
+  | grep -v 'NOTICE.*skipping' || true
+echo
+run_tests "$TESTS/listing_send_language_test.sql"
+
 # Marketing documents and the bucket their uploaded pictures go in. The
 # migration writes policies on storage.objects, so Storage's two tables get a
 # stand-in first.

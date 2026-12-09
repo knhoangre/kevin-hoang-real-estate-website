@@ -23,11 +23,15 @@ import {
   listingCardHtml,
   listingFactsLine,
   listingUrl,
+  perMonth,
   statusLabel,
   type EmailListing,
+  type Lang,
 } from './listingEmail.ts';
 import { SIGNATURE_STYLE, signatureHtml, signatureText } from './emailSignature.ts';
 import { greetingFor } from './showingReminders.ts';
+
+export { isLang, type Lang } from './listingEmail.ts';
 
 /** Fixed, never from a request. Becomes utm_source, so GA4 can count who came back. */
 const SOURCE = 'send-listings';
@@ -40,39 +44,116 @@ const SOURCE = 'send-listings';
  */
 const NOT_AVAILABLE = new Set(['CTG', 'UAG', 'SLD', 'RNT']);
 
-export const availabilityNote = (status: string | null): string | null => {
+export const availabilityNote = (status: string | null, lang: Lang = 'en'): string | null => {
   const code = (status ?? '').trim().toUpperCase();
-  return NOT_AVAILABLE.has(code) ? statusLabel(code) : null;
+  return NOT_AVAILABLE.has(code) ? statusLabel(code, lang) : null;
 };
 
 /* -------------------------------------------------------------------------- */
-/* Saying it                                                                   */
+/* Saying it, in English or Vietnamese                                         */
 /* -------------------------------------------------------------------------- */
 
-/** "here are 3 homes you may be interested in" — Kevin's own words for these. */
-const offer = (count: number): string =>
-  count === 1
-    ? 'here is a home you may be interested in'
-    : `here are ${count} homes you may be interested in`;
+/**
+ * Every sentence the text and the email say, in each language. Kevin asked for
+ * Vietnamese on 2026-12-09, "just in case they were Vietnamese"; the language is
+ * saved on the message, and the client's page follows it too.
+ *
+ * THE VIETNAMESE ADDRESSES THE CLIENT AS "anh/chị" AND NEVER SAYS "I". The
+ * pronoun Kevin uses for himself (em, tôi, anh) depends on the client's age,
+ * which nothing here knows; "anh/chị" is the polite form that fits anyone, and
+ * the email names him as Kevin where English says "me". The text comes out on his
+ * own screen first, so he can change either before it goes.
+ */
+interface Words {
+  hello: (names: string[]) => string;
+  offer: (count: number) => string;
+  closing: (count: number) => string;
+  subjectOne: (address: string) => string;
+  subjectMany: (count: number) => string;
+  pageLead: (count: number) => string;
+  pageButton: (count: number) => string;
+  pageButtonNote: string;
+  /** The page link's line in the email's plain-text part. */
+  pageTextLead: (count: number) => string;
+  emailTitle: (count: number) => string;
+  emailLinks: (count: number) => string;
+  signOff: string;
+  stop: string;
+}
+
+/** "Tammy, Matthew và Linh". greetingFor splits names the same way in both. */
+const joinVi = (names: string[]): string =>
+  names.length <= 1 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} và ${names[names.length - 1]}`;
+
+const firstNames = (names: string[]): string[] =>
+  (greetingFor(names) ?? '').split(/,\s*|\s+and\s+/).map((n) => n.trim()).filter(Boolean);
+
+const WORDS: Record<Lang, Words> = {
+  en: {
+    // "Hi Tammy and Matthew" — or just "Hi", with nobody named, for pasting anywhere.
+    hello: (names) => {
+      const greeting = greetingFor(names);
+      return greeting ? `Hi ${greeting}` : 'Hi';
+    },
+    // Kevin's own words for these.
+    offer: (count) =>
+      count === 1 ? 'here is a home you may be interested in' : `here are ${count} homes you may be interested in`,
+    closing: (count) =>
+      count === 1 ? 'Let me know if you would like to see it.' : 'Let me know if you would like to see any of them.',
+    subjectOne: (address) => `A home you may be interested in: ${address}`,
+    subjectMany: (count) => `${count} homes you may be interested in`,
+    pageLead: (count) =>
+      count === 1
+        ? "It's on its own page, with a map of the T, buses and highways:"
+        : "They're all on one page, with a map of the T, buses and highways:",
+    pageButton: (count) => (count === 1 ? 'See it on a map' : 'See them all on a map'),
+    pageButtonNote: 'With the T, buses, restaurants and highways nearby.',
+    pageTextLead: (count) => `${count === 1 ? 'See it on a map' : 'See them all on a map'}, with the T, buses and highways:`,
+    emailTitle: (count) => `${count === 1 ? 'A home' : 'Homes'} you may be interested in`,
+    emailLinks: (count) =>
+      `${count === 1 ? 'It links' : 'Each one links'} to its page on my site, with every photo and all the details.`,
+    signOff: 'Cheers,',
+    stop: 'If you would rather not get listings from me, reply and tell me and I will stop.',
+  },
+  vi: {
+    hello: (names) => {
+      const named = firstNames(names);
+      return named.length > 0 ? `Chào ${joinVi(named)}` : 'Chào anh/chị';
+    },
+    offer: (count) =>
+      count === 1
+        ? 'đây là một căn nhà anh/chị có thể quan tâm'
+        : `đây là ${count} căn nhà anh/chị có thể quan tâm`,
+    closing: (count) =>
+      count === 1
+        ? 'Anh/chị muốn đi xem căn này thì cứ báo nhé.'
+        : 'Anh/chị muốn đi xem căn nào thì cứ báo nhé.',
+    subjectOne: (address) => `Một căn nhà anh/chị có thể quan tâm: ${address}`,
+    subjectMany: (count) => `${count} căn nhà anh/chị có thể quan tâm`,
+    pageLead: (count) =>
+      count === 1
+        ? 'Căn nhà có trang riêng, kèm bản đồ tàu điện T, xe buýt và xa lộ:'
+        : 'Tất cả đều ở trên một trang, kèm bản đồ tàu điện T, xe buýt và xa lộ:',
+    pageButton: (count) => (count === 1 ? 'Xem trên bản đồ' : 'Xem tất cả trên bản đồ'),
+    pageButtonNote: 'Kèm tàu điện T, xe buýt, nhà hàng và xa lộ gần đó.',
+    pageTextLead: (count) =>
+      `${count === 1 ? 'Xem trên bản đồ' : 'Xem tất cả trên bản đồ'}, kèm tàu điện T, xe buýt và xa lộ:`,
+    emailTitle: (count) =>
+      count === 1 ? 'Một căn nhà anh/chị có thể quan tâm' : 'Những căn nhà anh/chị có thể quan tâm',
+    emailLinks: (count) =>
+      `${count === 1 ? 'Căn nhà dẫn' : 'Mỗi căn đều dẫn'} đến trang riêng trên kevinhoang.co, có đầy đủ hình ảnh và thông tin.`,
+    signOff: 'Thân mến,',
+    stop: 'Nếu anh/chị không muốn nhận thêm tin nhà, chỉ cần trả lời email này, Kevin sẽ ngưng gửi.',
+  },
+};
 
 const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** "Hi Tammy and Matthew" — or just "Hi", with nobody named, for pasting anywhere. */
-const hello = (names: string[]): string => {
-  const greeting = greetingFor(names);
-  return greeting ? `Hi ${greeting}` : 'Hi';
-};
-
-const closing = (count: number): string =>
-  count === 1
-    ? 'Let me know if you would like to see it.'
-    : 'Let me know if you would like to see any of them.';
-
 /** A one-home subject names the home, which is what makes it worth opening. */
-export const subjectFor = (homes: EmailListing[]): string =>
+export const subjectFor = (homes: EmailListing[], lang: Lang = 'en'): string =>
   homes.length === 1
-    ? `A home you may be interested in: ${[homes[0].address, homes[0].town].filter(Boolean).join(', ')}`
-    : `${homes.length} homes you may be interested in`;
+    ? WORDS[lang].subjectOne([homes[0].address, homes[0].town].filter(Boolean).join(', '))
+    : WORDS[lang].subjectMany(homes.length);
 
 /* -------------------------------------------------------------------------- */
 /* The text message                                                            */
@@ -89,26 +170,14 @@ export type TextStyle = 'page' | 'homes';
 export const isTextStyle = (value: unknown): value is TextStyle => value === 'page' || value === 'homes';
 
 /** "12 Elm St, Newton · $1,250,000 · Under agreement" — one line, no link. */
-export const shortHomeLine = (home: EmailListing): string => {
-  const unavailable = availabilityNote(home.status);
-  return [
+export const shortHomeLine = (home: EmailListing, lang: Lang = 'en'): string =>
+  [
     [home.address, home.town].filter(Boolean).join(', ') || `MLS ${home.mls_number}`,
-    `${formatPrice(home.list_price)}${home.prop_type === 'RN' ? '/mo' : ''}`,
-    unavailable,
+    `${formatPrice(home.list_price, lang)}${perMonth(home, lang)}`,
+    availabilityNote(home.status, lang),
   ]
     .filter(Boolean)
     .join(' · ');
-};
-
-/** The line above the page's link: Kevin's words, approved with the format. */
-const pageLead = (count: number): string =>
-  count === 1
-    ? "It's on its own page, with a map of the T, buses and highways:"
-    : "They're all on one page, with a map of the T, buses and highways:";
-
-/** The email's way to the page, above the cards. */
-const pageButton = (count: number): string =>
-  count === 1 ? 'See it on a map' : 'See them all on a map';
 
 /**
  * Plain text, with no tracking on any link: a text is read on a phone, and every
@@ -121,28 +190,30 @@ export const renderText = (
   names: string[],
   note: string | null,
   homes: EmailListing[],
-  pageLink: string | null = null
+  pageLink: string | null = null,
+  lang: Lang = 'en'
 ): string => {
-  const lines: string[] = [`${hello(names)}, ${offer(homes.length)}:`];
+  const w = WORDS[lang];
+  const lines: string[] = [`${w.hello(names)}, ${w.offer(homes.length)}:`];
   if (note) lines.push('', note);
 
   if (pageLink) {
-    lines.push('', ...homes.map(shortHomeLine), '', pageLead(homes.length), pageLink);
-    lines.push('', closing(homes.length));
+    lines.push('', ...homes.map((h) => shortHomeLine(h, lang)), '', w.pageLead(homes.length), pageLink);
+    lines.push('', w.closing(homes.length));
     return lines.join('\n');
   }
 
   for (const home of homes) {
-    const unavailable = availabilityNote(home.status);
+    const unavailable = availabilityNote(home.status, lang);
     lines.push(
       '',
       listingAddressLine(home),
-      `${listingFactsLine(home)}${unavailable ? ` · ${unavailable}` : ''}`,
+      `${listingFactsLine(home, lang)}${unavailable ? ` · ${unavailable}` : ''}`,
       listingUrl(home)
     );
   }
 
-  lines.push('', closing(homes.length));
+  lines.push('', w.closing(homes.length));
   return lines.join('\n');
 };
 
@@ -154,24 +225,28 @@ export const renderEmailText = (
   names: string[],
   note: string | null,
   homes: EmailListing[],
-  pageLink: string | null = null
+  pageLink: string | null = null,
+  lang: Lang = 'en'
 ): string => {
-  const lines: string[] = [`${hello(names)}, ${offer(homes.length)}:`];
+  const w = WORDS[lang];
+  const lines: string[] = [`${w.hello(names)}, ${w.offer(homes.length)}:`];
   if (note) lines.push('', note);
-  if (pageLink) lines.push('', `${pageButton(homes.length)}, with the T, buses and highways:`, pageLink);
+  if (pageLink) lines.push('', w.pageTextLead(homes.length), pageLink);
 
   for (const home of homes) {
-    const unavailable = availabilityNote(home.status);
+    const unavailable = availabilityNote(home.status, lang);
     lines.push(
       '',
       listingAddressLine(home),
-      `${listingFactsLine(home)}${unavailable ? ` · ${unavailable}` : ''}`,
-      `MLS ${home.mls_number}${home.office_name ? ` · Listing courtesy of ${home.office_name}` : ''}`,
+      `${listingFactsLine(home, lang)}${unavailable ? ` · ${unavailable}` : ''}`,
+      `MLS ${home.mls_number}${
+        home.office_name ? ` · ${lang === 'vi' ? 'Niêm yết bởi' : 'Listing courtesy of'} ${home.office_name}` : ''
+      }`,
       listingUrl(home, SOURCE)
     );
   }
 
-  lines.push('', closing(homes.length), '', 'Cheers,', signatureText());
+  lines.push('', w.closing(homes.length), '', w.signOff, signatureText());
   return lines.join('\n');
 };
 
@@ -186,38 +261,41 @@ const P = 'font-family:Inter,Arial,Helvetica,sans-serif;font-size:15px;line-heig
  * ink, like the site's dark buttons, so it does not read as one more card's
  * "View this home".
  */
-const pageButtonHtml = (pageLink: string, count: number): string =>
+const pageButtonHtml = (pageLink: string, count: number, w: Words): string =>
   `<tr><td style="padding:0 0 26px 0;">
               <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
                 <td bgcolor="#c5a572" style="background-color:#c5a572;">
-                  <a href="${escapeHtml(pageLink)}" style="display:inline-block;padding:13px 24px;font-family:Inter,Arial,Helvetica,sans-serif;font-size:13px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#0d0d0f;text-decoration:none;">${escapeHtml(pageButton(count))}</a>
+                  <a href="${escapeHtml(pageLink)}" style="display:inline-block;padding:13px 24px;font-family:Inter,Arial,Helvetica,sans-serif;font-size:13px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#0d0d0f;text-decoration:none;">${escapeHtml(w.pageButton(count))}</a>
                 </td>
               </tr></table>
-              <div style="padding:8px 0 0 0;font-family:Inter,Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:#666666;">With the T, buses, restaurants and highways nearby.</div>
+              <div style="padding:8px 0 0 0;font-family:Inter,Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:#666666;">${escapeHtml(w.pageButtonNote)}</div>
             </td></tr>`;
 
 export const renderHtml = (
   names: string[],
   note: string | null,
   homes: EmailListing[],
-  pageLink: string | null = null
+  pageLink: string | null = null,
+  lang: Lang = 'en'
 ): string => {
+  const w = WORDS[lang];
   const cards = homes
     .map(
       (home) =>
         `<tr><td style="padding:0 0 22px 0;">${listingCardHtml(home, {
           source: SOURCE,
-          cta: 'View this home',
+          cta: lang === 'vi' ? 'Xem căn nhà này' : 'View this home',
+          lang,
         })}</td></tr>`
     )
     .join('');
 
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${lang}">
 <head>
   <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${homes.length === 1 ? 'A home' : 'Homes'} you may be interested in</title>
+  <title>${escapeHtml(w.emailTitle(homes.length))}</title>
   <style>@media only screen and (max-width:480px){.pad{padding:24px !important;}}${SIGNATURE_STYLE}</style>
 </head>
 <body style="margin:0;padding:0;background-color:#ffffff;">
@@ -227,24 +305,22 @@ export const renderHtml = (
         <tr><td class="pad" style="padding:40px;">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
             <tr><td style="padding:0 0 26px 0;font-family:'Playfair Display',Georgia,'Times New Roman',serif;font-size:28px;line-height:1.25;color:#1a1a1a;text-align:center;">
-              ${homes.length === 1 ? 'A home' : 'Homes'} you may be interested in
+              ${escapeHtml(w.emailTitle(homes.length))}
             </td></tr>
             <tr><td style="padding:0 0 22px 0;${P}">
-              ${escapeHtml(hello(names))},<br /><br />
-              ${escapeHtml(capitalised(offer(homes.length)))}. ${
-                homes.length === 1 ? 'It links' : 'Each one links'
-              } to its page on my site, with every photo and all the details.
+              ${escapeHtml(w.hello(names))},<br /><br />
+              ${escapeHtml(capitalised(w.offer(homes.length)))}. ${escapeHtml(w.emailLinks(homes.length))}
             </td></tr>
             ${note ? `<tr><td style="padding:0 0 22px 0;${P}">${escapeHtml(note)}</td></tr>` : ''}
-            ${pageLink ? pageButtonHtml(pageLink, homes.length) : ''}
+            ${pageLink ? pageButtonHtml(pageLink, homes.length, w) : ''}
             ${cards}
             <tr><td style="padding:0 0 20px 0;${P}">
-              ${escapeHtml(closing(homes.length))}<br /><br />
-              Cheers,
+              ${escapeHtml(w.closing(homes.length))}<br /><br />
+              ${escapeHtml(w.signOff)}
             </td></tr>
             <tr><td style="padding:0;">${signatureHtml()}</td></tr>
             <tr><td style="padding:24px 0 0 0;font-family:Inter,Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:#888888;">
-              If you would rather not get listings from me, reply and tell me and I will stop.
+              ${escapeHtml(w.stop)}
             </td></tr>
           </table>
         </td></tr>

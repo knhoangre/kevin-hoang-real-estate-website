@@ -9,6 +9,8 @@
  *   MBTA           the lines, the stations, and the buses near each home
  *   Photon         restaurants and cafés near each home (OpenStreetMap)
  *   MassGIS        the highway exits near each home
+ *   Google         restaurants and travel times, when the site has a Google key,
+ *                  asked through listing-page (the server key never leaves it)
  *
  * Each of the last three may fail by itself, and the page shows what came back.
  *
@@ -27,9 +29,14 @@ import { INTERCHANGES, locate, photon, within } from '@/lib/aroundFetch';
 import type { ArcFeature, LatLon, MbtaStop, PhotonFeature } from '@/lib/around';
 import { addressKey } from '@/lib/valuation';
 import {
+  GOOGLE_HOMES_MAX,
   NEAR,
+  isLang,
   placesFrom,
+  tripsFor,
   type ClientPlace,
+  type Lang,
+  type TripPair,
   type MbtaBusStop,
   type MbtaPatterns,
   type MbtaRoute,
@@ -53,6 +60,8 @@ export interface Picks {
   note: string | null;
   homes: PicksHome[];
   places: ClientPlace[];
+  /** The message's language: the page is written in it. */
+  language: Lang;
   madeAt: string;
 }
 
@@ -81,6 +90,7 @@ export const openPicks = async (key: string): Promise<Picks | null> => {
     note: typeof answer.note === 'string' ? answer.note : null,
     homes: Array.isArray(answer.homes) ? (answer.homes as PicksHome[]) : [],
     places: placesFrom(answer.places),
+    language: isLang(answer.language) ? answer.language : 'en',
     madeAt: typeof answer.madeAt === 'string' ? answer.madeAt : '',
   };
 };
@@ -105,7 +115,11 @@ export const liveHomes = (mls: string[]): Promise<Map<string, IdxListing>> => li
  * it yet — and those are exactly the homes Kevin sends. Massachusetts only, as
  * the locator is; a home with no point is simply not on the map.
  */
-export const homePoints = async (listings: IdxListing[]): Promise<Map<string, LatLon>> => {
+export const homePoints = async (
+  listings: Pick<IdxListing, 'mls_number' | 'address' | 'town' | 'state' | 'zip'>[],
+  /** How many may go to the locator. Kevin's search can return fifty at once. */
+  lookups = Number.POSITIVE_INFINITY
+): Promise<Map<string, LatLon>> => {
   const out = new Map<string, LatLon>();
   const keyOf = new Map(
     listings.map((l) => [l.mls_number, addressKey(l.address, l.town, l.state, l.zip)] as const)
@@ -128,9 +142,9 @@ export const homePoints = async (listings: IdxListing[]): Promise<Map<string, La
     }
   }
 
-  const missing = listings.filter(
-    (l) => !out.has(l.mls_number) && (l.state ?? 'MA').toUpperCase() === 'MA' && l.address && l.town
-  );
+  const missing = listings
+    .filter((l) => !out.has(l.mls_number) && (l.state ?? 'MA').toUpperCase() === 'MA' && l.address && l.town)
+    .slice(0, lookups);
   const found = await Promise.allSettled(
     missing.map((l) => locate(l.address ?? '', `${l.town}, MA ${l.zip ?? ''}`.trim()))
   );
@@ -261,3 +275,51 @@ export const fetchDining = (home: LatLon): Promise<PhotonFeature[]> =>
 /** Every highway exit within NEAR.highwayMiles. */
 export const fetchExits = (home: LatLon): Promise<ArcFeature[]> =>
   within(INTERCHANGES, home, NEAR.highwayMiles, 'CORRIDOR,EXIT_NUM,JUNCTION');
+
+/* -------------------------------------------------------------------------- */
+/* Google: restaurants and travel times                                        */
+/* -------------------------------------------------------------------------- */
+
+/** Where the page has placed its homes, as listing-page takes them (at most 20). */
+export interface HomeAt {
+  mls: string;
+  lat: number;
+  lon: number;
+}
+
+export { GOOGLE_HOMES_MAX };
+
+/**
+ * How many restaurants Google lists around each home, by MLS number. Null when
+ * the server has no Google key yet; a home Google could not count is simply
+ * absent. Asked only while the Google map is on the page (Google's terms).
+ */
+export const fetchGoogleDining = async (key: string, homes: HomeAt[]): Promise<Map<string, number> | null> => {
+  const answer = await call({ action: 'dining', key, homes: homes.slice(0, GOOGLE_HOMES_MAX) });
+  if (!answer) throw new Error('This page could not be loaded.');
+  if (answer.configured !== true) return null;
+  const out = new Map<string, number>();
+  const counts = answer.dining && typeof answer.dining === 'object' ? (answer.dining as Record<string, unknown>) : {};
+  for (const [mls, n] of Object.entries(counts)) {
+    if (typeof n === 'number' && Number.isFinite(n) && n >= 0) out.set(mls, n);
+  }
+  return out;
+};
+
+/**
+ * Each home's rush-hour drive and transit time to each saved place, by MLS
+ * number, in the order of `places`. Null when the server has no Google key yet,
+ * or when its answer is for a different set of places than the page now has.
+ */
+export const fetchTrips = async (
+  key: string,
+  homes: HomeAt[],
+  places: ClientPlace[]
+): Promise<{ trips: Record<string, (TripPair | null)[]>; departAt: string | null } | null> => {
+  const answer = await call({ action: 'commute', key, homes: homes.slice(0, GOOGLE_HOMES_MAX) });
+  if (!answer) throw new Error('This page could not be loaded.');
+  if (answer.configured !== true) return null;
+  const trips = tripsFor(answer, places);
+  if (!trips) return null;
+  return { trips, departAt: typeof answer.departAt === 'string' ? answer.departAt : null };
+};
