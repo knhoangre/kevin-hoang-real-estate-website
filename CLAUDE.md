@@ -19,6 +19,8 @@ node scripts/generate-blog-redirects.mjs # rewrite the blog 301s in vercel.json
 node scripts/sync-listings.mjs           # refresh src/data/soldListings.ts from Supabase
 node scripts/geocode-listings.ts         # backfill idx_geocodes from the US Census geocoder
 node scripts/sync-market.ts              # this month's market reports into src/data/market (a GitHub Action runs it on the 3rd)
+docker run --rm -v "$PWD":/w -w /w python:3.12-slim sh -c "pip install -q duckdb==1.1.3 && python -I scripts/sync-places.py"
+                                         # restaurants for /picks from Overture into public/data/places (an Action runs it on the 25th)
 ```
 
 Two things here are checks rather than generators, and both exit non-zero on failure:
@@ -2301,48 +2303,81 @@ are the server. `node scripts/picks-check.ts` runs both halves.
   `STATUS_LABELS_VI` in listingEmail.ts (the check compares them). English is
   every other caller's default, so `/search` and the open-house and showing
   emails did not change.
+- **The restaurants are our own copy of Overture's open places data, on either
+  map** ([storedPlaces.ts](src/lib/storedPlaces.ts), written by
+  `scripts/sync-places.py`). Kevin asked on 2026-12-10 whether Google's data
+  could be kept to build a map that does not need Google: it cannot (Google's
+  terms forbid keeping or pre-fetching anything but a place ID, and its content
+  may not be used with another map), so the restaurants come from the Overture
+  Maps Foundation instead — Meta, Microsoft, Foursquare and others, under
+  licences that allow keeping and sharing them. OpenStreetMap's Photon, which
+  the page used first, found 15 within half a mile of Newton Centre; this finds
+  38.
+  - **One file per 1/20-degree square** in `public/data/places/dining/`
+    (`<floor(lat*20)>_<floor(lon*20)>.json`, ~1.4 MB for 30,617 places across
+    the state and over its borders). A home fetches the one to four squares
+    within a mile of it, from our own site, and the count is exact. `TILE` in
+    the script and in storedPlaces.ts must agree; the check reads both. A
+    place's square is chosen from its ROUNDED position, or one on an edge lands
+    in the square beside it.
+  - **A record needs a source people look places up in.** Records backed only
+    by BrightQuery's business registry are left out: they were a fifth of the
+    restaurants around Newton and Cambridge, and confidence does not separate
+    them ("Tomolly, Inc. 401(k) Plan" scored 0.95 as a restaurant, and
+    Upstairs on the Square, closed in 2013, 0.92). Trailing Inc/LLC/Corp/Ltd
+    are taken off names; "Co" is not, since it is part of names people use.
+  - **The Action (`places.yml`) runs on the 25th**, after Overture's mid-month
+    release, runs `picks-check` over the new files and commits them as
+    knhoang10. A release already written is skipped, and fewer than
+    `MIN_PLACES` refuses to write.
+  - **The licences travel with the files** in `public/data/places/NOTICE.md`
+    (CDLA-Permissive-2.0 needs the licence available where the data is shared;
+    Foursquare's Apache-2.0 its NOTICE), and the page's footer credits Overture
+    in both languages.
+  - The Google map still shows Google's own restaurants as map labels (the
+    "Restaurants & shops" switch); the line under each home is ours either way.
+    The booklet's "Around the home" still asks Photon.
 - **Google, capped at $0 — switched on by `SITE.googleMapsKey`, and off until
-  Kevin sets it.** The free sources missed restaurants Kevin knew were there,
-  and he found straight-line miles not good enough. With a key the page's map
-  is Google's ([GooglePicksMap](src/components/picks/GooglePicksMap.tsx)), the
-  restaurant count is Places Text Search asking for IDs only (free and
-  unlimited), and each place gets rush-hour drive and transit times from Route
-  Matrix (the next weekday, 8 AM Boston). Three of Google's rules decide the
-  shape, and [_shared/googleMaps.ts](supabase/functions/_shared/googleMaps.ts)
-  explains each one:
+  Kevin sets it.** He found straight-line miles not good enough. With a key the
+  page's map is Google's ([GooglePicksMap](src/components/picks/GooglePicksMap.tsx))
+  and each place gets rush-hour drive and transit times from Route Matrix (the
+  next weekday, 8 AM Boston). It also counted restaurants (Places Text Search,
+  IDs only) until 2026-12-10, when the stored ones replaced it. Three of
+  Google's rules decide the shape, and
+  [_shared/googleMaps.ts](supabase/functions/_shared/googleMaps.ts) explains
+  each one:
   - **Google's results only on Google's map.** If the map fails (a bad key, a
     blocked script, `gm_authFailure`), the page drops back to Leaflet AND to the
     free sources, and asks Google for nothing more.
-  - **Nothing is stored.** The count and the times are asked per visit, by the
-    `dining` and `commute` actions of `listing-page`. Each needs a valid share
-    key, takes at most 20 homes, and reads the places from the row, never from
-    the request. Times carry the places' signature (`placeSignature`, rounded
+  - **Nothing is stored.** The times are asked per visit, by the `commute`
+    action of `listing-page`. It needs a valid share key, takes at most 20
+    homes, and reads the places from the row, never from the request. Times carry the places' signature (`placeSignature`, rounded
     coordinates), so a time can never appear under a place it was not asked for.
   - **The cap is Google's daily quotas**, set by Kevin in the Cloud console;
     past them Google refuses and the page shows straight-line miles. The browser
     key is public like the GA4 id, restricted to kevinhoang.co and the Maps
     JavaScript API. The server key is the `GOOGLE_MAPS_SERVER_KEY` function
-    secret; without it both actions answer `{configured: false}`.
+    secret; without it `commute` answers `{configured: false}`.
   With the key empty the Google branch is not in the build at all; that is how
   the site shipped on 2026-12-09.
 - **Nothing asks Google without a yes from the database's counter, so Kevin
   cannot be charged** (`google_take()`, `20261211100000_google_usage`; he asked
   on 2026-12-09 for something that "doesn't go over the limit"). It counts each
-  kind by Google's billing unit — a map load, a page of restaurant IDs, a
-  matrix element (home × place) — BEFORE the request, and says no past 90% of
+  kind by Google's billing unit — a map load, a matrix element (home × place) —
+  BEFORE the request, and says no past 90% of
   the month's free amount or a quarter of that in one day. Days and months
   are Pacific, because Google's are. The page asks `listing-page`'s `map` action
   before it fetches Google's script, once per map created; a no is the free map
-  and the free sources, exactly like a failed key. `dining` and `commute` take
-  their units first and answer `exhausted: true` on a no; a mode refused alone
+  and the free sources, exactly like a failed key. `commute` takes its units
+  first and answers `exhausted: true` on a no; a mode refused alone
   is left blank and marked `asked: {transit: false}`, so its blank is not
   written as "no transit route". A counter that cannot be reached is a no.
   - **The free amounts are in the SQL, `google_free()`**, from Google's price
     list on 2026-12-09: map loads 10,000 (Dynamic Maps, Essentials), drive times
     with traffic 5,000 (Route Matrix Pro: TRAFFIC_AWARE is what makes it Pro),
-    transit 10,000 (Essentials), restaurant IDs unlimited but held to 5,000 in
-    case Google ever bills them as Pro. If Google's prices change, change them
-    there.
+    transit 10,000 (Essentials). `places_text` (restaurant IDs, held to 5,000)
+    is still there and nothing asks for it since 2026-12-10; the admin's list
+    leaves it out. If Google's prices change, change them there.
   - **`google_take` is service-role only**, revoked from anon and authenticated
     by name: with the public key one loop would spend the month and switch
     Google off for every client. `google_usage_now()` is the admin's read, shown
@@ -3147,8 +3182,9 @@ deliberately runs *under* it use `pt-32`. `pt-16` is the old wrong value.
 
 ## Gotchas
 
-- **`main` moves by itself on the 3rd of every month**, when the market-reports
-  workflow commits that month's reports. Fetch and rebase before pushing, and
+- **`main` moves by itself on the 3rd and the 25th of every month**, when the
+  market-reports workflow commits that month's reports and the places workflow
+  the month's restaurants. Fetch and rebase before pushing, and
   build the commit-on-no-branch recipe on top of `origin/main`, not on a local
   `main` that is a month behind.
 - **Adding an npm dependency means rebuilding the dev container.**

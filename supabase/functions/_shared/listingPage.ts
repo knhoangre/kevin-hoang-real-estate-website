@@ -135,8 +135,8 @@ export interface HomePoint {
 }
 
 /**
- * The homes' coordinates as the page sent them, for Google's restaurants and
- * travel times — or null to refuse the request. The page works them out (our own
+ * The homes' coordinates as the page sent them, for Google's travel times — or
+ * null to refuse the request. The page works them out (our own
  * geocodes, then the Commonwealth's locator), so the server takes them; what it
  * will not take is a point for a home that is not on THIS message, or one
  * outside Massachusetts. That keeps a working link from being a way to ask

@@ -6,7 +6,10 @@
  * so `node scripts/picks-check.ts` runs it.
  */
 
-export type AllowanceSku = 'maps' | 'places_text' | 'matrix_pro' | 'matrix_essentials';
+// The counter in the database also has 'places_text', Google's restaurant count,
+// which the page stopped using on 2026-12-10 (its restaurants are stored on the
+// site now); it is left out here, so it is not shown.
+export type AllowanceSku = 'maps' | 'matrix_pro' | 'matrix_essentials';
 
 /** A row of google_usage_now(). */
 export interface AllowanceRow {
@@ -22,7 +25,6 @@ export interface AllowanceRow {
 /** In the order the page lists them. */
 export const ALLOWANCE_LABELS: Record<AllowanceSku, { label: string; what: string }> = {
   maps: { label: 'Map loads', what: 'Each time a client’s page shows Google’s map.' },
-  places_text: { label: 'Restaurant lookups', what: 'Free from Google at any amount; held to this anyway.' },
   matrix_pro: { label: 'Drive times', what: 'One for each home and place, with rush-hour traffic.' },
   matrix_essentials: { label: 'Transit times', what: 'One for each home and place, by the T and buses.' },
 };

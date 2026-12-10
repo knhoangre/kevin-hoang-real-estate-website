@@ -27,12 +27,11 @@ import {
   exitLine,
   goneLine,
   goneNotice,
-  googleDiningLine,
   homeAddress,
   inPlaceBounds,
   milesText,
   milesTo,
-  nearbyDining,
+  NEAR,
   nearestExits,
   nearestStations,
   pageHeading,
@@ -51,9 +50,8 @@ import {
 } from '@/lib/picks';
 import {
   fetchBuses,
-  fetchDining,
   fetchExits,
-  fetchGoogleDining,
+  fetchStoredDining,
   reserveGoogleMap,
   fetchRailPlatforms,
   fetchTransitLines,
@@ -65,6 +63,7 @@ import {
   savePlaces,
   type HomeAt,
 } from '@/lib/picksFetch';
+import { DINING_LOOK_MILES, diningOnMap, storedDining } from '@/lib/storedPlaces';
 
 /**
  * /picks?k=<key>: the homes Kevin sent a client, on one page, with a map.
@@ -84,14 +83,18 @@ import {
  * Vietnamese when the message arrives. Every word is in COPY below.
  *
  * TWO MAPS. With a Google key in SITE.googleMapsKey the map is Google's, which
- * already shows restaurants, the T and every highway, and the page adds
- * Google's restaurant count and real rush-hour drive and transit times to each
- * of the client's places (Kevin chose Google, capped at its free allowance, the
- * same day: OpenStreetMap's restaurant service was timing out, and a straight
- * line "is not good enough"). Google's terms allow those numbers only beside a
- * Google map, so they are asked for only while it is on the page, and if it
- * fails the page goes back to the OpenStreetMap map, straight-line miles and
- * its own sources. Without a key, that is all it ever shows.
+ * already shows restaurants, the T and every highway, and the page adds real
+ * rush-hour drive and transit times to each of the client's places (Kevin chose
+ * Google, capped at its free allowance, the same day: a straight line "is not
+ * good enough"). Google's terms allow those times only beside a Google map, so
+ * they are asked for only while it is on the page, and if it fails the page
+ * goes back to the OpenStreetMap map and straight-line miles. Without a key,
+ * that is all it ever shows.
+ *
+ * THE RESTAURANTS ARE OUR OWN, on either map: Overture's open places data,
+ * stored on the site by scripts/sync-places.py (storedPlaces.ts says why).
+ * Google's terms forbid keeping what it returns, and Kevin asked on 2026-12-09
+ * for a map that does not depend on it.
  *
  * WHAT IT SAYS ABOUT A HOME IS NAMES, COUNTS AND DISTANCES, by the booklet's
  * rule: stations, buses, restaurants, highway exits and the client's own places,
@@ -187,8 +190,8 @@ interface PageCopy {
   mapNoteGoogle: (departAt: string | null) => string;
   linesFailed: string;
   sources: string;
-  /** With the restaurants from Google, or from OpenStreetMap when this month's free Google lookups are spent. */
-  sourcesGoogle: (diningFromGoogle: boolean) => string;
+  /** Under the Google map. */
+  sourcesGoogle: string;
   kevinSees: string;
 }
 
@@ -269,7 +272,7 @@ const COPY: Record<Lang, PageCopy> = {
     checkingBuses: 'Checking the buses…',
     noBus: 'No MBTA bus stop within about 0.4 mi',
     findingDining: 'Finding restaurants…',
-    noDining: 'No restaurants found within about 0.6 mi',
+    noDining: 'No restaurant or café within a mile',
     diningFailed: 'Restaurants could not be loaded just now.',
     findingHighways: 'Finding the highways…',
     noHighway: 'No highway exit within 8 mi',
@@ -281,13 +284,9 @@ const COPY: Record<Lang, PageCopy> = {
       }, with the usual traffic and the T’s timetable.`,
     linesFailed: ' The T’s lines could not be loaded just now.',
     sources:
-      'Distances are straight-line from each home. Nearby places: stations and buses from the MBTA, highway exits from MassDOT through MassGIS, restaurants and cafés from OpenStreetMap, which anyone can edit and may be out of date. Map © OpenStreetMap contributors.',
-    sourcesGoogle: (diningFromGoogle) =>
-      `${
-        diningFromGoogle
-          ? 'Map, restaurants and travel times from Google.'
-          : 'Map and travel times from Google; restaurants and cafés from OpenStreetMap, which anyone can edit and may be out of date.'
-      } Stations and buses from the MBTA, highway exits from MassDOT through MassGIS. A distance without a time is in a straight line.`,
+      'Distances are straight-line from each home. Nearby places: stations and buses from the MBTA, highway exits from MassDOT through MassGIS, restaurants and cafés from the Overture Maps Foundation’s open places data (Meta, Microsoft, Foursquare and others), updated monthly, so a new opening may be missing or a recent closing still listed. Map © OpenStreetMap contributors.',
+    sourcesGoogle:
+      'Map and travel times from Google. Restaurants and cafés from the Overture Maps Foundation’s open places data, updated monthly; stations and buses from the MBTA, highway exits from MassDOT through MassGIS. A distance without a time is in a straight line.',
     kevinSees: 'Kevin can see when this page was opened and the places you add.',
   },
   vi: {
@@ -354,7 +353,7 @@ const COPY: Record<Lang, PageCopy> = {
     checkingBuses: 'Đang kiểm tra xe buýt…',
     noBus: 'Không có trạm xe buýt MBTA trong vòng khoảng 0.4 dặm',
     findingDining: 'Đang tìm nhà hàng…',
-    noDining: 'Không tìm thấy nhà hàng trong vòng khoảng 0.6 dặm',
+    noDining: 'Không có nhà hàng hay quán cà phê trong vòng 1 dặm',
     diningFailed: 'Hiện chưa tải được nhà hàng.',
     findingHighways: 'Đang tìm xa lộ…',
     noHighway: 'Không có lối ra xa lộ trong vòng 8 dặm',
@@ -366,13 +365,9 @@ const COPY: Record<Lang, PageCopy> = {
       }, với giao thông thường lệ và lịch chạy của tàu T.`,
     linesFailed: ' Hiện chưa tải được các tuyến tàu T.',
     sources:
-      'Khoảng cách tính theo đường chim bay từ mỗi căn nhà. Các địa điểm gần đó: trạm tàu và xe buýt theo MBTA, lối ra xa lộ theo MassDOT qua MassGIS, nhà hàng và quán cà phê theo OpenStreetMap, nơi ai cũng sửa được và có thể chưa cập nhật. Bản đồ © OpenStreetMap contributors.',
-    sourcesGoogle: (diningFromGoogle) =>
-      `${
-        diningFromGoogle
-          ? 'Bản đồ, nhà hàng và thời gian đi lại theo Google.'
-          : 'Bản đồ và thời gian đi lại theo Google; nhà hàng và quán cà phê theo OpenStreetMap, nơi ai cũng sửa được và có thể chưa cập nhật.'
-      } Trạm tàu và xe buýt theo MBTA, lối ra xa lộ theo MassDOT qua MassGIS. Khoảng cách không kèm thời gian là tính theo đường chim bay.`,
+      'Khoảng cách tính theo đường chim bay từ mỗi căn nhà. Các địa điểm gần đó: trạm tàu và xe buýt theo MBTA, lối ra xa lộ theo MassDOT qua MassGIS, nhà hàng và quán cà phê theo dữ liệu địa điểm mở của Overture Maps Foundation (Meta, Microsoft, Foursquare và các nguồn khác), cập nhật hằng tháng, nên có thể thiếu quán mới mở hoặc còn quán vừa đóng cửa. Bản đồ © OpenStreetMap contributors.',
+    sourcesGoogle:
+      'Bản đồ và thời gian đi lại theo Google. Nhà hàng và quán cà phê theo dữ liệu địa điểm mở của Overture Maps Foundation, cập nhật hằng tháng; trạm tàu và xe buýt theo MBTA, lối ra xa lộ theo MassDOT qua MassGIS. Khoảng cách không kèm thời gian là tính theo đường chim bay.',
     kevinSees: 'Kevin có thể thấy trang này được mở lúc nào và những nơi anh/chị thêm vào.',
   },
 };
@@ -542,8 +537,6 @@ const NearbyBlock = ({
   stationsReady,
   stationsFailed,
   platforms,
-  googleDining,
-  googleDiningWaiting,
   trips,
   tripsPending,
 }: {
@@ -555,10 +548,6 @@ const NearbyBlock = ({
   stationsReady: boolean;
   stationsFailed: boolean;
   platforms: Parameters<typeof nearestStations>[0];
-  /** Google's restaurant count, when the Google map is up: a number, or null for none returned. */
-  googleDining: number | null | undefined;
-  /** Google is being asked, and its count is what will show. */
-  googleDiningWaiting: boolean;
   /** Google's times to each place, in the order of `places`, when the Google map is up. */
   trips: (TripPair | null)[] | undefined;
   tripsPending: boolean;
@@ -571,24 +560,15 @@ const NearbyBlock = ({
   const exits = (near.exits ?? []).slice(0, 2);
   const from = homeAddress(listing);
 
-  // Google's count where the Google map is up; OpenStreetMap's otherwise.
-  const dining: ReactNode = googleDiningWaiting ? (
+  const dining: ReactNode = near.dining ? (
+    diningLine(near.dining, point, lang) ?? copy.noDining
+  ) : near.diningPending ? (
     <Pending>{copy.findingDining}</Pending>
-  ) : googleDining !== undefined ? (
-      googleDining === null ? (
-        <Pending>{copy.diningFailed}</Pending>
-      ) : (
-        googleDiningLine(googleDining, lang)
-      )
-    ) : near.dining ? (
-      diningLine(near.dining, point, lang) ?? copy.noDining
-    ) : near.diningPending ? (
-      <Pending>{copy.findingDining}</Pending>
-    ) : near.diningFailed ? (
-      <Pending>{copy.diningFailed}</Pending>
-    ) : (
-      copy.noDining
-    );
+  ) : near.diningFailed ? (
+    <Pending>{copy.diningFailed}</Pending>
+  ) : (
+    copy.noDining
+  );
 
   return (
     <ul className="mt-3 space-y-2 text-sm text-gray-700">
@@ -743,7 +723,7 @@ const ListingPicks = () => {
   );
   const located = rows.filter((r): r is Row & { point: LatLon } => r.point !== null);
 
-  /* ---- Google: restaurants and travel times ------------------------------ */
+  /* ---- Google: travel times ---------------------------------------------- */
 
   // What the server is asked about: homes on this message, inside Massachusetts.
   const locatedSig = located.map((r) => `${r.mls}@${r.point.lat},${r.point.lon}`).join(';');
@@ -758,17 +738,6 @@ const ListingPicks = () => {
   );
   const homesSig = homesAt.map((h) => h.mls).join(',');
 
-  const googleDining = useQuery({
-    queryKey: ['picks-gdining', key, homesSig],
-    queryFn: () => fetchGoogleDining(key, homesAt),
-    enabled: google && googleUp && homesAt.length > 0,
-    ...FOR_THE_VISIT,
-  });
-  // The server has no Google key yet, this month's free lookups are spent, or
-  // Google did not answer: OpenStreetMap's restaurants instead.
-  const googleDiningUp = google && googleDining.isSuccess && googleDining.data !== null;
-  const photonDining = !google || googleDining.isError || (googleDining.isSuccess && googleDining.data === null);
-
   /* ---- Buses, restaurants and exits, from the free sources --------------- */
 
   const busQueries = useQueries({
@@ -781,11 +750,17 @@ const ListingPicks = () => {
       ...FOR_THE_VISIT,
     })),
   });
+  // Every restaurant within walking distance (or the nearest within a mile),
+  // from the squares stored on this site.
   const diningQueries = useQueries({
     queries: located.map((r) => ({
-      queryKey: ['picks-dining', r.point.lat, r.point.lon],
-      queryFn: async () => nearbyDining(await fetchDining(r.point), r.point),
-      enabled: photonDining,
+      queryKey: ['picks-dining', r.point.lat, r.point.lon, lang],
+      queryFn: async () =>
+        diningOnMap(
+          storedDining(await fetchStoredDining(r.point, DINING_LOOK_MILES), r.point, DINING_LOOK_MILES, lang),
+          r.point,
+          NEAR.diningMiles
+        ),
       ...FOR_THE_VISIT,
     })),
   });
@@ -812,8 +787,7 @@ const ListingPicks = () => {
         dining: diningQueries[i]?.data ?? null,
         exits: exitQueries[i]?.data ?? null,
         busPending: busQueries[i]?.isPending ?? false,
-        // A query still waiting to be allowed is pending without fetching.
-        diningPending: (diningQueries[i]?.isPending ?? false) && diningQueries[i]?.fetchStatus !== 'idle',
+        diningPending: diningQueries[i]?.isPending ?? false,
         diningFailed: diningQueries[i]?.isError ?? false,
         exitsPending: exitQueries[i]?.isPending ?? false,
       };
@@ -1133,8 +1107,6 @@ const ListingPicks = () => {
                       stationsReady={platformsQuery.isSuccess}
                       stationsFailed={platformsQuery.isError}
                       platforms={platformsQuery.data ?? []}
-                      googleDining={googleDiningUp ? googleDining.data?.get(row.mls) ?? null : undefined}
-                      googleDiningWaiting={google && (!googleUp || googleDining.fetchStatus === 'fetching')}
                       trips={trips ? trips[row.mls] ?? [] : undefined}
                       tripsPending={tripsPending}
                     />
@@ -1158,7 +1130,7 @@ const ListingPicks = () => {
         </div>
 
         <div className="mt-12 space-y-2 border-t border-gray-200 pt-6 text-xs leading-relaxed text-gray-500">
-          <p>{google ? copy.sourcesGoogle(!photonDining) : copy.sources}</p>
+          <p>{google ? copy.sourcesGoogle : copy.sources}</p>
           <p>{copy.kevinSees}</p>
         </div>
         <IdxDisclosure className="mt-6" />

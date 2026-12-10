@@ -7,7 +7,7 @@
  * Node runs the TypeScript directly (type stripping, Node 23+), so this imports
  * the modules the page and the edge function run rather than copies of them.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import {
   busLine,
   busNearby,
@@ -30,9 +30,7 @@ import {
   stationDots,
   stationLine,
   transitLines,
-  DINING_MAX as CLIENT_DINING_MAX,
   GOOGLE_HOMES_MAX,
-  googleDiningLine,
   milesText,
   minutesText,
   placeSignature,
@@ -60,9 +58,6 @@ import {
   cleanHomePoints,
 } from '../supabase/functions/_shared/listingPage.ts';
 import {
-  DINING_MAX as SERVER_DINING_MAX,
-  diningBox,
-  diningUnits,
   matrixBody,
   matrixSku,
   matrixUnits,
@@ -70,6 +65,17 @@ import {
   tripsFrom,
 } from '../supabase/functions/_shared/googleMaps.ts';
 import { CARD_STATUSES_VI } from '../src/lib/cardWordsVi.ts';
+import {
+  DINING_LOOK_MILES,
+  TILE,
+  diningOnMap,
+  parseTile,
+  storedDining,
+  tileKey,
+  tilesAround,
+  type StoredPlace,
+} from '../src/lib/storedPlaces.ts';
+import { NEAR } from '../src/lib/picks.ts';
 import { allowanceLines, resetLine, stoppedText } from '../src/lib/googleAllowance.ts';
 import { statusLabel } from '../supabase/functions/_shared/listingEmail.ts';
 
@@ -283,10 +289,94 @@ is(
   'none that close names the nearest'
 );
 is(
-  diningLine(Array.from({ length: 12 }, (_, i) => dining(`R${i}`, off(0.03 * i, 0))), HOME),
-  '12+ restaurants & cafés within ½ mi',
-  'twelve is the most asked for, so it reads as at least twelve'
+  diningLine(Array.from({ length: 40 }, (_, i) => dining(`R${i}`, off(0.01 * i, 0))), HOME),
+  '40 restaurants & cafés within ½ mi',
+  'the count is exact: the restaurants are our own, not a first page of answers'
 );
+is(
+  diningLine([dining('A', off(0.1, 0)), dining('B', off(0.2, 0))], HOME, 'vi'),
+  '2 nhà hàng và quán cà phê trong vòng ½ dặm',
+  'in Vietnamese'
+);
+
+/* ---- Restaurants stored on the site (storedPlaces.ts) --------------------- */
+
+is(tileKey(HOME.lat, HOME.lon), '846_-1424', 'a point is in the square its file is named for');
+is(tilesAround(HOME, 1), ['846_-1425', '846_-1424'], 'a mile around Newton Centre reaches the square to the west');
+is(tilesAround(HOME, 0.01), ['846_-1424'], 'a few yards reach only its own');
+is(tilesAround({ lat: 42.35, lon: -71.2 }, 1).length, 4, 'a home on a corner needs all four squares around it');
+
+is(
+  parseTile({
+    release: 'x',
+    places: [
+      ['Farmstead Table', 'r', 42.33, -71.19],
+      ['  ', 'r', 42.33, -71.19],
+      ['No kind', 'x', 42.33, -71.19],
+      ['No place', 'c', '42.33', -71.19],
+      ['Short', 'c', 42.33],
+      'not a row',
+      ['Caffè Nero', 'c', 42.35, -71.21],
+    ],
+  }),
+  [
+    { name: 'Farmstead Table', kind: 'r', lat: 42.33, lon: -71.19 },
+    { name: 'Caffè Nero', kind: 'c', lat: 42.35, lon: -71.21 },
+  ],
+  'a square is read row by row, and a row of the wrong shape is skipped'
+);
+is(parseTile(null), [], 'and a file that is not a square is nothing');
+
+const at = (name: string, kind: StoredPlace['kind'], north: number): StoredPlace => ({ name, kind, ...off(north, 0) });
+const stored = [at('Far', 'r', 0.9), at('Near', 'c', 0.05), at('Mid', 'f', 0.3), at('Too far', 'r', 1.5)];
+const found = storedDining(stored, HOME);
+is(found.map((p) => p.name), ['Near', 'Mid', 'Far'], 'nearest first, and nothing past a mile');
+is(found.map((p) => p.note), ['Café', 'Fast food', 'Restaurant'], 'each says what it is');
+is(found.map((p) => p.distance), ['under 0.1 mi', '0.3 mi', '0.9 mi'], 'and how far');
+is(storedDining(stored, HOME, DINING_LOOK_MILES, 'vi').map((p) => p.note), ['Quán cà phê', 'Đồ ăn nhanh', 'Nhà hàng'], 'in Vietnamese');
+is(diningOnMap(found, HOME, NEAR.diningMiles).map((p) => p.name), ['Near', 'Mid'], 'the map draws what is within walking distance');
+is(
+  diningOnMap(storedDining([at('Far', 'r', 0.9)], HOME), HOME, NEAR.diningMiles).map((p) => p.name),
+  ['Far'],
+  'or, with nothing that close, the nearest, so the line can name it'
+);
+is(diningOnMap([], HOME, NEAR.diningMiles), [], 'and nothing when there is nothing within a mile');
+
+// The data itself, as committed by scripts/sync-places.py.
+const DATA = new URL('../public/data/places/dining/', import.meta.url);
+const index = JSON.parse(readFileSync(new URL('index.json', DATA), 'utf8'));
+const files = readdirSync(DATA).filter((f) => f.endsWith('.json') && f !== 'index.json');
+let rowsInFiles = 0;
+let misplaced = 0;
+let unreadable = 0;
+let otherRelease = 0;
+for (const file of files) {
+  const raw = JSON.parse(readFileSync(new URL(file, DATA), 'utf8'));
+  const read = parseTile(raw);
+  if (raw.release !== index.release) otherRelease += 1;
+  unreadable += raw.places.length - read.length;
+  rowsInFiles += read.length;
+  misplaced += read.filter((p) => `${tileKey(p.lat, p.lon)}.json` !== file).length;
+}
+is([files.length, rowsInFiles], [index.tiles, index.places], 'the index counts the squares and the places that are there');
+is([misplaced, unreadable, otherRelease], [0, 0, 0], 'every place is in its own square, every row reads, and all are one release');
+is(
+  Number(/^TILE = (\d+)$/m.exec(readFileSync(new URL('../scripts/sync-places.py', import.meta.url), 'utf8'))?.[1]),
+  TILE,
+  'the script and the page cut the map into the same squares'
+);
+const newtonCentre = storedDining(
+  tilesAround(HOME, DINING_LOOK_MILES).flatMap((k) => {
+    try {
+      return parseTile(JSON.parse(readFileSync(new URL(`${k}.json`, DATA), 'utf8')));
+    } catch {
+      return [];
+    }
+  }),
+  HOME
+);
+const walk = diningOnMap(newtonCentre, HOME, NEAR.diningMiles).length;
+is(walk >= 20, true, `Newton Centre has a real list of restaurants within half a mile (${walk}; 38 on 2026-12-09)`);
 is(diningLine([], HOME), null, 'none at all is no line');
 
 is(
@@ -364,13 +454,7 @@ is(milesText(0.05, 'vi'), 'dưới 0.1 dặm', '"under" is dưới');
 
 /* ---- Google: what the page says ----------------------------------------- */
 
-is(CLIENT_DINING_MAX, SERVER_DINING_MAX, 'the page and the server agree on how many restaurants Google will list');
-is(GOOGLE_HOMES_MAX, MAX_POINTS, 'and on how many homes one question may be about');
-is(googleDiningLine(0), 'No restaurants within about ½ mi', 'none is said, not hidden');
-is(googleDiningLine(1), '1 restaurant within about ½ mi', 'one');
-is(googleDiningLine(14), '14 restaurants within about ½ mi', 'several');
-is(googleDiningLine(60), '60+ restaurants within about ½ mi', 'sixty is as many as Google lists, so it reads as "at least"');
-is(googleDiningLine(14, 'vi'), '14 nhà hàng trong vòng khoảng ½ dặm', 'in Vietnamese');
+is(GOOGLE_HOMES_MAX, MAX_POINTS, 'the page and the server agree on how many homes one question may be about');
 
 is([minutesText(38), minutesText(60), minutesText(65)], ['38 min', '1 hr', '1 hr 5 min'], 'minutes as people say them');
 is([minutesText(65, 'vi'), minutesText(120, 'vi')], ['1 giờ 5 phút', '2 giờ'], 'and in Vietnamese');
@@ -450,12 +534,6 @@ is(rush('2026-07-15T09:00:00Z'), '2026-07-15T12:00:00.000Z', 'in summer 8 AM is 
 is(rush('2027-03-12T23:00:00Z'), '2027-03-15T12:00:00.000Z', 'a Friday before the clocks go forward asks for Monday, on summer time');
 is(rush('2026-11-01T03:00:00Z'), '2026-11-02T13:00:00.000Z', 'and a Saturday night before they go back asks for Monday, on winter time');
 
-const box = diningBox(HOME);
-const widthMiles = (box.high.longitude - box.low.longitude) * 69.17 * Math.cos((HOME.lat * Math.PI) / 180);
-const heightMiles = (box.high.latitude - box.low.latitude) * 69.05;
-is(Math.abs(widthMiles - 0.88) < 0.01 && Math.abs(heightMiles - 0.88) < 0.01, true, 'restaurants are counted in a square 0.88 mi a side');
-is(Math.abs(widthMiles * heightMiles - Math.PI * 0.25) < 0.02, true, 'which has the area of a half-mile circle');
-
 is(
   tripsFrom(
     [
@@ -490,8 +568,6 @@ is(drive.departureTime, '2026-12-14T13:00:00.000Z', 'both leave at the rush hour
 is([matrixSku('drive'), matrixSku('transit')], ['matrix_pro', 'matrix_essentials'],
   'a drive with traffic counts as Pro, transit as Essentials');
 is(matrixUnits(8, 3), 24, 'a matrix counts every home times every place, as Google bills it');
-is(diningUnits(20), 60, 'restaurants: all three pages of every home are counted before asking');
-is(diningUnits(1) * 20, SERVER_DINING_MAX, 'which is exactly the most the count reads');
 is(
   drive.origins[0].waypoint.location.latLng,
   { latitude: HOME.lat, longitude: HOME.lon },
@@ -541,11 +617,11 @@ const usage = [
   { sku: 'geocode', used_month: 1, used_today: 1, month_cap: 10, day_cap: 2, free_month: 10, resets_on: '2027-01-01' },
 ];
 const allowance = allowanceLines(usage);
-is(allowance.map((l) => l.label), ['Map loads', 'Restaurant lookups', 'Drive times', 'Transit times'],
-  'the four kinds in the page\'s order, whatever order they come in, and nothing it does not know');
+is(allowance.map((l) => l.label), ['Map loads', 'Drive times', 'Transit times'],
+  'the three kinds in the page\'s order, whatever order they come in, and nothing it does not know (not the restaurant count it no longer asks for)');
 is([allowance[0].month, allowance[0].today], ['1,234 of 9,000 this month', '2,250 of 2,250 today'], 'counts against the site\'s own limits');
-is(allowance.map((l) => l.stopped), ['day', null, 'month', null], 'a limit reached says which one');
-is(allowance.map((l) => l.percent), [14, 0, 100, 1], 'and how far through the month, for the bar');
+is(allowance.map((l) => l.stopped), ['day', 'month', null], 'a limit reached says which one');
+is(allowance.map((l) => l.percent), [14, 100, 1], 'and how far through the month, for the bar');
 is(stoppedText('month'), 'Used up for this month: pages use the free version.', 'a spent month says the pages fall back');
 is(stoppedText(null), null, 'and nothing is said while there is room');
 is(resetLine('2027-01-01'), 'Starts again January 1, at midnight Pacific time, when Google’s own month starts.',

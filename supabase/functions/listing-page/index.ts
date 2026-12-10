@@ -17,18 +17,18 @@
  *           most three, each inside Massachusetts). Kevin chose to see these,
  *           and the page says so beside the box.
  *
- *   dining  How many restaurants Google has around each home (place IDs only,
- *           which Google does not charge for). The page sends where its homes
- *           are; only homes on this message, inside Massachusetts, are asked.
- *
  *   commute How long each home is from each saved place at 8 AM on the next
- *           weekday, by car with traffic and by transit. The places are read
- *           from the row, never taken from the request.
+ *           weekday, by car with traffic and by transit. The page sends where
+ *           its homes are; only homes on this message, inside Massachusetts,
+ *           are asked, and the places are read from the row, never taken from
+ *           the request. `{ valid: true, configured: false }` until the
+ *           GOOGLE_MAPS_SERVER_KEY secret is set, and nothing of it is stored:
+ *           Google's terms do not allow keeping a travel time. See
+ *           _shared/googleMaps.ts for what it costs.
  *
- *   Both answer `{ valid: true, configured: false }` until the
- *   GOOGLE_MAPS_SERVER_KEY secret is set, and nothing of either is stored:
- *   Google's terms allow keeping a place ID and nothing else. See
- *   _shared/googleMaps.ts for what each costs.
+ *   (There was a `dining` action, Google's restaurant count, until 2026-12-10.
+ *   The page's restaurants are now stored on the site from Overture's open
+ *   data, on either map; see src/lib/storedPlaces.ts.)
  *
  *   map     Asked by the page before it creates a Google map, because every
  *           map load counts against Google's free allowance: `{ ok: true }`
@@ -36,7 +36,7 @@
  *
  * NOTHING IS ASKED OF GOOGLE WITHOUT A YES FROM google_take() (Kevin,
  * 2026-12-09: "I want to make sure that I don't pay"). The database counts every
- * map load, restaurant page and travel time before it happens and says no past
+ * map load and travel time before it happens and says no past
  * 90% of the month's free amount, or a quarter of that in a day. A no is
  * `exhausted: true`, and the page falls back to what is free, exactly as it does
  * when Google is not set up at all. A counter that cannot be reached is a no.
@@ -51,8 +51,6 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.38.4';
 import { cleanHomePoints, cleanPlaces, homesOf, isShareKey, pageOf, placesOf } from '../_shared/listingPage.ts';
 import {
-  countRestaurants,
-  diningUnits,
   matrixSku,
   matrixUnits,
   nextRushHour,
@@ -98,7 +96,7 @@ serve(async (req) => {
   try {
     const { action, key, places, homes } = await req.json();
 
-    if (action !== 'open' && action !== 'places' && action !== 'dining' && action !== 'commute' && action !== 'map') {
+    if (action !== 'open' && action !== 'places' && action !== 'commute' && action !== 'map') {
       return json({ error: 'Unknown action' }, 400);
     }
     if (!isShareKey(key)) return json(INVALID);
@@ -144,8 +142,8 @@ serve(async (req) => {
       return json({ valid: true, ok: await take(admin, 'maps', 1) });
     }
 
-    // ---- dining / commute ---------------------------------------------------
-    if (action === 'dining' || action === 'commute') {
+    // ---- commute ------------------------------------------------------------
+    if (action === 'commute') {
       const { data: row, error } = await admin
         .from('listing_sends')
         .select('homes, places')
@@ -165,20 +163,6 @@ serve(async (req) => {
 
       const googleKey = Deno.env.get('GOOGLE_MAPS_SERVER_KEY');
       if (!googleKey) return json({ valid: true, configured: false });
-
-      if (action === 'dining') {
-        if (!(await take(admin, 'places_text', diningUnits(points.length)))) {
-          return json({ valid: true, configured: true, exhausted: true });
-        }
-        // One home failing (a quota, a timeout) leaves its count out, not the rest.
-        const counts = await Promise.allSettled(points.map((p) => countRestaurants(googleKey, p)));
-        const dining: Record<string, number> = {};
-        counts.forEach((c, i) => {
-          if (c.status === 'fulfilled') dining[points[i].mls] = c.value;
-          else console.warn('Restaurant count failed:', c.reason instanceof Error ? c.reason.message : c.reason);
-        });
-        return json({ valid: true, configured: true, dining });
-      }
 
       const saved = placesOf(row.places);
       if (saved.length === 0) return json({ valid: true, configured: true, trips: {} });

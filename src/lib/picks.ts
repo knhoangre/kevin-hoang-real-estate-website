@@ -15,12 +15,10 @@ import {
   formatMiles,
   highwaysFrom,
   milesBetween,
-  placesFromPhoton,
   transitFrom,
   type ArcFeature,
   type LatLon,
   type MbtaStop,
-  type PhotonFeature,
   type Place,
 } from './around.ts';
 
@@ -187,16 +185,17 @@ export const exitLine = (exit: Place, lang: Lang = 'en'): string =>
     .filter(Boolean)
     .join(' · ');
 
-/** Restaurants and cafés, nearest first, a chain counted once. */
-export const nearbyDining = (features: PhotonFeature[], home: LatLon): Place[] =>
-  placesFromPhoton(features, 'dining', home);
-
 /** How many of those are within walking distance of the home. */
 export const diningWithin = (dining: Place[], home: LatLon, miles: number = NEAR.diningMiles): number =>
   dining.filter((d) => d.lat !== null && d.lon !== null && milesBetween(home, { lat: d.lat, lon: d.lon }) <= miles)
     .length;
 
-/** "12 restaurants & cafés within ½ mi", or the nearest one when none are that close. */
+/**
+ * "38 restaurants & cafés within ½ mi", or the nearest one when none are that
+ * close. `dining` is nearest first (storedDining). The count is exact: the
+ * restaurants are our own stored copy (storedPlaces.ts), not a service's first
+ * page of answers.
+ */
 export const diningLine = (dining: Place[], home: LatLon, lang: Lang = 'en'): string | null => {
   if (dining.length === 0) return null;
   const close = diningWithin(dining, home);
@@ -205,30 +204,12 @@ export const diningLine = (dining: Place[], home: LatLon, lang: Lang = 'en'): st
       ? `Nhà hàng gần nhất: ${dining[0].name}, ${localMiles(dining[0].distance, lang)}`
       : `Nearest restaurant: ${dining[0].name}, ${dining[0].distance}`;
   }
-  // placesFromPhoton keeps twelve, so twelve close means "at least".
-  const count = close >= 12 ? '12+' : String(close);
-  if (lang === 'vi') return `${count} nhà hàng và quán cà phê trong vòng ½ dặm`;
-  return `${count} ${close === 1 ? 'restaurant or café' : 'restaurants & cafés'} within ½ mi`;
+  if (lang === 'vi') return `${close} nhà hàng và quán cà phê trong vòng ½ dặm`;
+  return `${close} ${close === 1 ? 'restaurant or café' : 'restaurants & cafés'} within ½ mi`;
 };
-
-/**
- * Google's count of restaurants around a home (the box in _shared/googleMaps.ts,
- * the area of a half-mile circle). Sixty is as many as Google will list, so
- * sixty means "at least".
- */
-export const DINING_MAX = 60;
 
 /** How many homes one question to Google may be about (MAX_POINTS on the server). */
 export const GOOGLE_HOMES_MAX = 20;
-
-export const googleDiningLine = (count: number, lang: Lang = 'en'): string => {
-  const shown = count >= DINING_MAX ? `${DINING_MAX}+` : String(count);
-  if (lang === 'vi') {
-    return count === 0 ? 'Không có nhà hàng nào trong vòng khoảng ½ dặm' : `${shown} nhà hàng trong vòng khoảng ½ dặm`;
-  }
-  if (count === 0) return 'No restaurants within about ½ mi';
-  return `${shown} ${count === 1 ? 'restaurant' : 'restaurants'} within about ½ mi`;
-};
 
 /* -------------------------------------------------------------------------- */
 /* Travel times, from Google                                                   */

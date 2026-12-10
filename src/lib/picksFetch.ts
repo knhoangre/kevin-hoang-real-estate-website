@@ -7,12 +7,13 @@
  *   idx_listings   the homes, live, through listingsByMls (public, as on /search)
  *   idx_geocodes   where each home is; the Commonwealth's locator for the rest
  *   MBTA           the lines, the stations, and the buses near each home
- *   Photon         restaurants and cafés near each home (OpenStreetMap)
+ *   our own site   restaurants and cafés, stored from Overture's open places
+ *                  data (storedPlaces.ts), one small file per map square
  *   MassGIS        the highway exits near each home
- *   Google         restaurants and travel times, when the site has a Google key,
- *                  asked through listing-page (the server key never leaves it)
+ *   Google         travel times, when the site has a Google key, asked through
+ *                  listing-page (the server key never leaves it)
  *
- * Each of the last three may fail by itself, and the page shows what came back.
+ * Each of the last four may fail by itself, and the page shows what came back.
  *
  * THE MBTA ALLOWS 20 REQUESTS A MINUTE WITHOUT A KEY (measured 2026-12-09), and
  * its CORS headers do not expose x-ratelimit-*, so the page cannot read how many
@@ -25,8 +26,9 @@
 import { supabase } from '@/integrations/supabase/client';
 import { listingsByMls } from '@/lib/favorites';
 import type { IdxListing } from '@/lib/idxSearch';
-import { INTERCHANGES, locate, photon, within } from '@/lib/aroundFetch';
-import type { ArcFeature, LatLon, MbtaStop, PhotonFeature } from '@/lib/around';
+import { INTERCHANGES, locate, within } from '@/lib/aroundFetch';
+import type { ArcFeature, LatLon, MbtaStop } from '@/lib/around';
+import { DINING_PATH, parseTile, tilesAround, type StoredPlace } from '@/lib/storedPlaces';
 import { addressKey } from '@/lib/valuation';
 import {
   GOOGLE_HOMES_MAX,
@@ -268,16 +270,37 @@ export const fetchBuses = async (home: LatLon): Promise<{ stops: MbtaBusStop[]; 
 /* Restaurants and highway exits                                               */
 /* -------------------------------------------------------------------------- */
 
-/** Restaurants and cafés within a kilometre (about 0.6 mi): one request. */
-export const fetchDining = (home: LatLon): Promise<PhotonFeature[]> =>
-  photon(home, ['amenity:restaurant', 'amenity:cafe'], 1, 40);
+/** Squares already asked for on this visit: homes near each other share them. */
+const squares = new Map<string, Promise<StoredPlace[]>>();
+
+const square = (key: string): Promise<StoredPlace[]> => {
+  let asked = squares.get(key);
+  if (!asked) {
+    asked = fetch(`${DINING_PATH}/${key}.json`).then(async (res) => {
+      // A square with no restaurant in it has no file. (A dev server answers a
+      // missing file with the app's own page, which is not JSON either.)
+      if (res.status === 404) return [];
+      if (!res.ok) throw new Error(`Restaurants: HTTP ${res.status}`);
+      if (!(res.headers.get('content-type') ?? '').includes('json')) return [];
+      return parseTile(await res.json());
+    });
+    // A failure is not kept, so the next home asks again.
+    asked.catch(() => squares.delete(key));
+    squares.set(key, asked);
+  }
+  return asked;
+};
+
+/** Every stored restaurant and café in the squares within `miles` of the home. */
+export const fetchStoredDining = async (home: LatLon, miles: number): Promise<StoredPlace[]> =>
+  (await Promise.all(tilesAround(home, miles).map(square))).flat();
 
 /** Every highway exit within NEAR.highwayMiles. */
 export const fetchExits = (home: LatLon): Promise<ArcFeature[]> =>
   within(INTERCHANGES, home, NEAR.highwayMiles, 'CORRIDOR,EXIT_NUM,JUNCTION');
 
 /* -------------------------------------------------------------------------- */
-/* Google: restaurants and travel times                                        */
+/* Google: travel times                                                        */
 /* -------------------------------------------------------------------------- */
 
 /** Where the page has placed its homes, as listing-page takes them (at most 20). */
@@ -303,24 +326,6 @@ export const reserveGoogleMap = async (key: string): Promise<boolean> => {
   } catch {
     return false;
   }
-};
-
-/**
- * How many restaurants Google lists around each home, by MLS number. Null when
- * the server has no Google key yet, or this month's free lookups are spent; a
- * home Google could not count is simply absent. Asked only while the Google map
- * is on the page (Google's terms).
- */
-export const fetchGoogleDining = async (key: string, homes: HomeAt[]): Promise<Map<string, number> | null> => {
-  const answer = await call({ action: 'dining', key, homes: homes.slice(0, GOOGLE_HOMES_MAX) });
-  if (!answer) throw new Error('This page could not be loaded.');
-  if (answer.configured !== true || answer.exhausted === true) return null;
-  const out = new Map<string, number>();
-  const counts = answer.dining && typeof answer.dining === 'object' ? (answer.dining as Record<string, unknown>) : {};
-  for (const [mls, n] of Object.entries(counts)) {
-    if (typeof n === 'number' && Number.isFinite(n) && n >= 0) out.set(mls, n);
-  }
-  return out;
 };
 
 /**

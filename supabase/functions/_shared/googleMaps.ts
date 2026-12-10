@@ -1,7 +1,9 @@
 /**
- * Google, for a client's /picks page: how many restaurants are around each home,
- * and how long the trip from each home to the places the client typed takes at
- * rush hour, by car and by the T.
+ * Google, for a client's /picks page: how long the trip from each home to the
+ * places the client typed takes at rush hour, by car and by the T. (It also
+ * counted the restaurants around each home until 2026-12-10; those are now
+ * stored on the site from Overture's open data, which may be kept, where
+ * Google's may not. See src/lib/storedPlaces.ts.)
  *
  * Kevin chose Google on 2026-12-09, capped at its free allowance. The rules that
  * shape this module come from Google's terms and price list, not from taste:
@@ -10,14 +12,9 @@
  *   map is Google's whenever these are, and why the page asks for none of this
  *   when it has fallen back to its OpenStreetMap map.
  *
- *   NOTHING HERE IS STORED. Places' terms allow keeping a place ID and nothing
- *   else; a travel time is not on the list of things that may be kept at all.
- *   So these are asked when the page is opened, and live as long as the visit.
- *
- *   THE RESTAURANT COUNT COSTS NOTHING. Text Search asked for place IDs only is
- *   "Text Search Essentials (IDs Only)", which Google lists as unlimited and
- *   free. IDs are all a count needs, and the map itself shows the restaurants.
- *   Asking for a name or a location would make it Pro, 5,000 free a month.
+ *   NOTHING HERE IS STORED. A travel time is not on the list of things Google
+ *   allows to be kept at all, so these are asked when the page is opened, and
+ *   live as long as the visit.
  *
  *   TRAVEL TIMES ARE ONE MATRIX PER MODE: every home to every place. Driving
  *   with traffic is the Pro SKU (5,000 elements free a month), transit
@@ -25,8 +22,8 @@
  *   The daily quotas Kevin sets in the Cloud console are what make that a hard
  *   cap: past them Google refuses, and the page shows straight-line miles.
  *
- * The pure half (the departure time, the box, reading a matrix) is exported for
- * `node scripts/picks-check.ts`; the two fetches are thin.
+ * The pure half (the departure time, reading a matrix) is exported for
+ * `node scripts/picks-check.ts`; the fetch is thin.
  */
 
 export interface LatLon {
@@ -106,13 +103,14 @@ export const nextRushHour = (now: Date): Date => {
 /* -------------------------------------------------------------------------- */
 
 /**
- * The four things of Google's the page uses, as the database's counter names
- * them (google_take() in 20261211100000_google_usage, which holds the limits:
- * 90% of each free amount a month, a quarter of that a day). Every request made
- * with the server key is asked for there first, in exactly the units Google
- * bills, and is not made if the answer is no.
+ * The things of Google's the page uses, as the database's counter names them
+ * (google_take() in 20261211100000_google_usage, which holds the limits: 90% of
+ * each free amount a month, a quarter of that a day). Every request made with
+ * the server key is asked for there first, in exactly the units Google bills,
+ * and is not made if the answer is no. The counter also knows 'places_text',
+ * the restaurant count's, which nothing asks for any more.
  */
-export type GoogleSku = 'maps' | 'places_text' | 'matrix_pro' | 'matrix_essentials';
+export type GoogleSku = 'maps' | 'matrix_pro' | 'matrix_essentials';
 
 /**
  * A drive time with traffic is Compute Route Matrix PRO (the TRAFFIC_AWARE
@@ -123,78 +121,6 @@ export const matrixSku = (mode: Mode): GoogleSku => (mode === 'drive' ? 'matrix_
 
 /** A matrix is billed per element: every home times every place. */
 export const matrixUnits = (homes: number, places: number): number => homes * places;
-
-/**
- * The restaurant count asks one page of twenty at a time, up to three pages a
- * home, and each page is a request. All three are asked for up front, so a
- * count is never cut short at forty when a fourth page's worth of restaurants
- * is there: a home with fewer simply uses fewer than it was granted.
- */
-export const diningUnits = (homes: number): number => homes * (DINING_MAX / 20);
-
-/* -------------------------------------------------------------------------- */
-/* Restaurants                                                                 */
-/* -------------------------------------------------------------------------- */
-
-/**
- * Half the side of the box restaurants are counted in. Text Search restricts to
- * a rectangle, not a circle; a square this size has the area of a half-mile
- * circle, which is what "within about ½ mi" on the page means.
- */
-export const DINING_HALF_SIDE_MILES = 0.44;
-
-/** Text Search returns twenty a page and three pages at most. */
-export const DINING_MAX = 60;
-
-export const diningBox = (
-  home: LatLon,
-  halfSideMiles = DINING_HALF_SIDE_MILES
-): { low: { latitude: number; longitude: number }; high: { latitude: number; longitude: number } } => {
-  const dLat = halfSideMiles / 69.05;
-  const dLon = halfSideMiles / (69.17 * Math.cos((home.lat * Math.PI) / 180));
-  const r = (n: number) => Math.round(n * 1e6) / 1e6;
-  return {
-    low: { latitude: r(home.lat - dLat), longitude: r(home.lon - dLon) },
-    high: { latitude: r(home.lat + dLat), longitude: r(home.lon + dLon) },
-  };
-};
-
-const PLACES = 'https://places.googleapis.com/v1/places:searchText';
-
-/**
- * How many restaurants Google has in the box around a home, up to DINING_MAX.
- * The field mask is the whole billing decision: `places.id` and the page token,
- * and nothing that would move it off the free SKU.
- */
-export const countRestaurants = async (apiKey: string, home: LatLon): Promise<number> => {
-  const ids = new Set<string>();
-  let pageToken: string | undefined;
-  for (let page = 0; page < DINING_MAX / 20; page += 1) {
-    const response = await fetch(PLACES, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask': 'places.id,nextPageToken',
-      },
-      body: JSON.stringify({
-        textQuery: 'restaurant',
-        includedType: 'restaurant',
-        strictTypeFiltering: true,
-        locationRestriction: { rectangle: diningBox(home) },
-        pageSize: 20,
-        ...(pageToken ? { pageToken } : {}),
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) throw new Error(`Places answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
-    const data = (await response.json()) as { places?: { id?: string }[]; nextPageToken?: string };
-    for (const p of data.places ?? []) if (p.id) ids.add(p.id);
-    pageToken = data.nextPageToken;
-    if (!pageToken) break;
-  }
-  return ids.size;
-};
 
 /* -------------------------------------------------------------------------- */
 /* Travel times                                                                */

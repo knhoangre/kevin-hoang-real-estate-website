@@ -1,0 +1,67 @@
+# Refreshes the restaurants and cafés stored for /picks: public/data/places/dining/.
+#
+# Overture Maps publishes a new release of its open places data around the
+# middle of each month. On the 25th this reads the latest one, writes
+# Massachusetts' restaurants and cafés into one small file per map square
+# (scripts/sync-places.py), checks them, and commits them to main; Vercel
+# deploys that push like any other. A release already written is not written
+# again, so running it by hand from the Actions tab is always safe.
+#
+# It needs no key and no secret: Overture's files are public on Amazon S3.
+#
+# The commit is AUTHORED as knhoang10, the identity every deployed commit on
+# this repo carries: Vercel can refuse to deploy a push whose author it does not
+# recognise. GitHub's bot is the committer.
+name: Restaurants for client pages
+
+on:
+  schedule:
+    # 14:00 UTC on the 25th: 10am in the summer, 9am in the winter, here.
+    - cron: '0 14 25 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: places
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: pip install duckdb==1.1.3
+
+      # Refuses to write a result smaller than MIN_PLACES, which fails the run
+      # and leaves last month's files in place.
+      - run: python -I scripts/sync-places.py
+
+      # Node 24 runs the .ts check directly (type stripping), as on a laptop. It
+      # reads the new files: every row readable, every place in its own square,
+      # the index matching, and Newton Centre with a real list.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - run: node scripts/picks-check.ts
+
+      - name: Commit and push
+        run: |
+          git add public/data/places
+          if git diff --cached --quiet; then
+            echo "No new release."
+            exit 0
+          fi
+          release=$(python -c "import json;print(json.load(open('public/data/places/dining/index.json'))['release'])")
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --author="knhoang10 <knhoang10@gmail.com>" -m "Restaurants for client pages: Overture $release"
+          git pull --rebase origin main
+          git push origin HEAD:main
