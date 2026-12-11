@@ -22,7 +22,14 @@ import { homePin, placePin } from '@/components/picks/pins';
  *
  * Tiles are OpenStreetMap's, as on the booklet's "Around the home" page, and the
  * credit on the map is a condition of using them.
+ *
+ * The selected home's road routes (`routes`) are drawn in ink, on a pane of
+ * their own between the T's lines and the pins, so a route is never under a
+ * line that happened to load after it.
  */
+
+/** Between Leaflet's overlay pane (400) and its markers (600). */
+const ROUTE_PANE = 'routes';
 
 export type MapLayer = 'transit' | 'bus' | 'dining' | 'highways';
 
@@ -38,6 +45,15 @@ export interface MapHome {
    * two read apart on one map.
    */
   tone?: 'pick' | 'result';
+}
+
+/**
+ * What to bring into view: a home, or with `fit`, a home and everything in
+ * `fit` (its route to a place, from the card's Route button).
+ */
+export interface MapFocus {
+  mls: string;
+  fit?: LatLon[];
 }
 
 export interface MapNearby {
@@ -67,7 +83,9 @@ interface Props {
    * press (so pressing twice works), and separate from `selected` so tapping a
    * pin highlights its card without also zooming the map under the finger.
    */
-  focus: { mls: string } | null;
+  focus: MapFocus | null;
+  /** The selected home's routes to the client's places, drawn over the T and under the pins. */
+  routes?: LatLon[][];
   onSelect: (mls: string) => void;
   className?: string;
   /** What a screen reader is told the map is. */
@@ -105,6 +123,7 @@ const PicksMap = ({
   layers,
   selected,
   focus,
+  routes,
   onSelect,
   className = '',
   label = 'Map of the homes, with transit, restaurants and highways nearby',
@@ -113,7 +132,7 @@ const PicksMap = ({
   const box = useRef<HTMLDivElement>(null);
   const leaflet = useRef<typeof Leaflet | null>(null);
   const map = useRef<Leaflet.Map | null>(null);
-  const groups = useRef<Partial<Record<MapLayer | 'homes' | 'places', Leaflet.LayerGroup>>>({});
+  const groups = useRef<Partial<Record<MapLayer | 'homes' | 'places' | 'routes', Leaflet.LayerGroup>>>({});
   const fitted = useRef('');
   const [ready, setReady] = useState(false);
   // Read by the pins' click handlers, which are made once per draw.
@@ -133,6 +152,7 @@ const PicksMap = ({
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       }).addTo(m);
       m.setView([42.33, -71.2], 11);
+      m.createPane(ROUTE_PANE).style.zIndex = '450';
       map.current = m;
       setReady(true);
     })().catch((err) => console.error('The map could not load:', err));
@@ -145,7 +165,11 @@ const PicksMap = ({
   }, []);
 
   /** Replaces one layer's group with a fresh one, drawn by `draw`. */
-  const redraw = (name: MapLayer | 'homes' | 'places', on: boolean, draw: (g: Leaflet.LayerGroup) => void) => {
+  const redraw = (
+    name: MapLayer | 'homes' | 'places' | 'routes',
+    on: boolean,
+    draw: (g: Leaflet.LayerGroup) => void
+  ) => {
     const L = leaflet.current;
     const m = map.current;
     if (!L || !m) return;
@@ -289,6 +313,24 @@ const PicksMap = ({
     });
   }, [ready, homes, places, selected]);
 
+  // The selected home's routes: white under ink, so a route reads over a T line.
+  const routesKey = (routes ?? [])
+    .map((r) => (r.length ? `${r[0].lat},${r[0].lon}>${r[r.length - 1].lat},${r[r.length - 1].lon}:${r.length}` : ''))
+    .join(';');
+  useEffect(() => {
+    if (!ready) return;
+    const L = leaflet.current!;
+    redraw('routes', true, (g) => {
+      for (const route of routes ?? []) {
+        if (route.length < 2) continue;
+        const line = route.map((p) => [p.lat, p.lon] as [number, number]);
+        L.polyline(line, { pane: ROUTE_PANE, color: '#fff', weight: 8, opacity: 0.9, interactive: false }).addTo(g);
+        L.polyline(line, { pane: ROUTE_PANE, color: '#0d0d0f', weight: 4.5, opacity: 0.9, interactive: false }).addTo(g);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, routesKey]);
+
   // Showing everything: refit when the set of homes or places changes, not on
   // every redraw, so a client who has zoomed in is not thrown back out.
   useEffect(() => {
@@ -310,6 +352,12 @@ const PicksMap = ({
     const home = homes.find((h) => h.mls === focus.mls);
     if (!home?.point) return;
     const m = map.current!;
+    if (focus.fit && focus.fit.length > 0) {
+      const L = leaflet.current!;
+      const points = [home.point, ...focus.fit].map((p) => [p.lat, p.lon] as [number, number]);
+      m.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 15, animate: true });
+      return;
+    }
     m.setView([home.point.lat, home.point.lon], Math.max(m.getZoom(), 15), { animate: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, focus]);

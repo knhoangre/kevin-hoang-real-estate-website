@@ -35,9 +35,11 @@ import {
   NEAR,
   isLang,
   placesFrom,
+  routesFor,
   tripsFor,
   type ClientPlace,
   type Lang,
+  type RoadRoute,
   type TripPair,
   type MbtaBusStop,
   type MbtaPatterns,
@@ -346,4 +348,29 @@ export const fetchTrips = async (
   const trips = tripsFor(answer, places);
   if (!trips) return null;
   return { trips, departAt: typeof answer.departAt === 'string' ? answer.departAt : null };
+};
+
+/** How many times the page asks again while the server says it has more to work out. */
+const ROUTE_ROUNDS = 4;
+
+/**
+ * Each home's road miles and route to each saved place, by MLS number, in the
+ * order of `places`: worked out by the site on its own roads and kept, so a
+ * second visit reads them back. The server stops at a time limit and says
+ * `more`; this asks again until it has everything or ROUTE_ROUNDS is spent.
+ * Null when the answer is for other places than the page now has.
+ */
+export const fetchRoutes = async (
+  key: string,
+  homes: HomeAt[],
+  places: ClientPlace[]
+): Promise<Record<string, (RoadRoute | null)[]> | null> => {
+  let routes: Record<string, (RoadRoute | null)[]> | null = null;
+  for (let round = 0; round < ROUTE_ROUNDS; round++) {
+    const answer = await call({ action: 'routes', key, homes: homes.slice(0, GOOGLE_HOMES_MAX) });
+    if (!answer) throw new Error('This page could not be loaded.');
+    routes = routesFor(answer, places);
+    if (!routes || answer.more !== true) break;
+  }
+  return routes;
 };

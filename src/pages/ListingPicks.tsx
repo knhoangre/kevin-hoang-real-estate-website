@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { Bus, Car, Loader2, MapPin, MessageSquare, Phone, Star, TrainFront, Utensils, X } from 'lucide-react';
+import { Bus, Car, Loader2, MapPin, MessageSquare, Phone, Route, Star, TrainFront, Utensils, X } from 'lucide-react';
 import PageShell, { ShellSection } from '@/components/PageShell';
 import ListingCard from '@/components/listing/ListingCard';
 import IdxDisclosure from '@/components/IdxDisclosure';
 import AddressAutocomplete from '@/components/admin/AddressAutocomplete';
-import PicksMap, { type MapHome, type MapLayer, type MapNearby } from '@/components/picks/PicksMap';
+import PicksMap, { type MapFocus, type MapHome, type MapLayer, type MapNearby } from '@/components/picks/PicksMap';
 import GooglePicksMap from '@/components/picks/GooglePicksMap';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -23,6 +23,7 @@ import {
   busLine,
   busNearby,
   commuteUrls,
+  decodePolyline,
   diningLine,
   exitLine,
   goneLine,
@@ -46,6 +47,7 @@ import {
   type ClientPlace,
   type Lang,
   type LatLon,
+  type RoadRoute,
   type TripPair,
 } from '@/lib/picks';
 import {
@@ -54,6 +56,7 @@ import {
   fetchStoredDining,
   reserveGoogleMap,
   fetchRailPlatforms,
+  fetchRoutes,
   fetchTransitLines,
   fetchTrips,
   GOOGLE_HOMES_MAX,
@@ -90,6 +93,12 @@ import { DINING_LOOK_MILES, diningOnMap, storedDining } from '@/lib/storedPlaces
  * they are asked for only while it is on the page, and if it fails the page
  * goes back to the OpenStreetMap map and straight-line miles. Without a key,
  * that is all it ever shows.
+ *
+ * THE ROAD MILES AND ROUTES ARE OUR OWN, on either map (Kevin, 2026-12-10: a
+ * straight line "is not great", and keep the data). listing-page works them out
+ * on OpenStreetMap's roads, stored on the site by scripts/sync-roads.py, and
+ * keeps them in listing_send_routes. No time is shown from them: there is no
+ * traffic in them, and Kevin chose Google's buttons over a time without traffic.
  *
  * THE RESTAURANTS ARE OUR OWN, on either map: Overture's open places data,
  * stored on the site by scripts/sync-places.py (storedPlaces.ts says why).
@@ -173,10 +182,16 @@ interface PageCopy {
   showOnMap: string;
   notOnMap: string;
   fromPlace: (miles: ReactNode, name: string) => ReactNode;
+  /** "9.4 mi by road from Work": our own road miles. */
+  fromPlaceByRoad: (miles: ReactNode, name: string) => ReactNode;
   straightLine: string;
   timing: string;
+  routing: string;
   drive: string;
   transit: string;
+  /** The button that draws a home's route to a place on the map. */
+  route: string;
+  routeTo: (name: string) => string;
   stationsFailed: string;
   findingStations: string;
   checkingBuses: string;
@@ -263,10 +278,18 @@ const COPY: Record<Lang, PageCopy> = {
         {miles} from {name}
       </>
     ),
+    fromPlaceByRoad: (miles, name) => (
+      <>
+        {miles} by road from {name}
+      </>
+    ),
     straightLine: 'in a straight line',
     timing: 'Working out the drive and the T…',
+    routing: 'Working out the road distance…',
     drive: 'Drive',
     transit: 'Transit',
+    route: 'Route',
+    routeTo: (name) => `Show the route to ${name} on the map`,
     stationsFailed: 'The T’s stations could not be loaded.',
     findingStations: 'Finding the nearest stations…',
     checkingBuses: 'Checking the buses…',
@@ -277,16 +300,16 @@ const COPY: Record<Lang, PageCopy> = {
     findingHighways: 'Finding the highways…',
     noHighway: 'No highway exit within 8 mi',
     mapNote:
-      'The numbers match the homes. Distances are in a straight line; the Drive and Transit buttons open Google Maps for the real trip.',
+      'The numbers match the homes. Distances are by road, without traffic; the Drive and Transit buttons open Google Maps for the time the trip takes.',
     mapNoteGoogle: (departAt) =>
       `The numbers match the homes. Drive and transit times are for leaving at 8 AM${
         departAt ? ` on ${departAt}` : ' on a weekday'
       }, with the usual traffic and the T’s timetable.`,
     linesFailed: ' The T’s lines could not be loaded just now.',
     sources:
-      'Distances are straight-line from each home. Nearby places: stations and buses from the MBTA, highway exits from MassDOT through MassGIS, restaurants and cafés from the Overture Maps Foundation’s open places data (Meta, Microsoft, Foursquare and others), updated monthly, so a new opening may be missing or a recent closing still listed. Map © OpenStreetMap contributors.',
+      'Road distances and routes are worked out by this site on OpenStreetMap’s roads (© OpenStreetMap contributors, through the Overture Maps Foundation), without traffic; Drive and Transit open Google Maps for the time a trip takes, and a distance marked “in a straight line” is one the roads could not give. Nearby places: stations and buses from the MBTA, highway exits from MassDOT through MassGIS, restaurants and cafés from the Overture Maps Foundation’s open places data (Meta, Microsoft, Foursquare and others), updated monthly, so a new opening may be missing or a recent closing still listed. Map © OpenStreetMap contributors.',
     sourcesGoogle:
-      'Map and travel times from Google. Restaurants and cafés from the Overture Maps Foundation’s open places data, updated monthly; stations and buses from the MBTA, highway exits from MassDOT through MassGIS. A distance without a time is in a straight line.',
+      'Map and travel times from Google. Road distances and routes are worked out by this site on OpenStreetMap’s roads (© OpenStreetMap contributors, through the Overture Maps Foundation). Restaurants and cafés from the Overture Maps Foundation’s open places data, updated monthly; stations and buses from the MBTA, highway exits from MassDOT through MassGIS.',
     kevinSees: 'Kevin can see when this page was opened and the places you add.',
   },
   vi: {
@@ -344,10 +367,18 @@ const COPY: Record<Lang, PageCopy> = {
         Cách {name} {miles}
       </>
     ),
+    fromPlaceByRoad: (miles, name) => (
+      <>
+        Cách {name} {miles} theo đường lái xe
+      </>
+    ),
     straightLine: 'theo đường chim bay',
     timing: 'Đang tính thời gian lái xe và đi tàu/xe buýt…',
+    routing: 'Đang tính quãng đường lái xe…',
     drive: 'Lái xe',
     transit: 'Tàu/xe buýt',
+    route: 'Lộ trình',
+    routeTo: (name) => `Xem lộ trình đến ${name} trên bản đồ`,
     stationsFailed: 'Không tải được các trạm tàu T.',
     findingStations: 'Đang tìm các trạm gần nhất…',
     checkingBuses: 'Đang kiểm tra xe buýt…',
@@ -358,16 +389,16 @@ const COPY: Record<Lang, PageCopy> = {
     findingHighways: 'Đang tìm xa lộ…',
     noHighway: 'Không có lối ra xa lộ trong vòng 8 dặm',
     mapNote:
-      'Các con số trùng với số của từng căn nhà. Khoảng cách tính theo đường chim bay; nút Lái xe và Tàu/xe buýt mở Google Maps để xem đường đi thật.',
+      'Các con số trùng với số của từng căn nhà. Khoảng cách tính theo đường lái xe, chưa tính kẹt xe; nút Lái xe và Tàu/xe buýt mở Google Maps để xem chuyến đi mất bao lâu.',
     mapNoteGoogle: (departAt) =>
       `Các con số trùng với số của từng căn nhà. Thời gian lái xe và đi tàu/xe buýt tính cho lúc khởi hành 8 giờ sáng${
         departAt ? ` ${departAt}` : ' một ngày trong tuần'
       }, với giao thông thường lệ và lịch chạy của tàu T.`,
     linesFailed: ' Hiện chưa tải được các tuyến tàu T.',
     sources:
-      'Khoảng cách tính theo đường chim bay từ mỗi căn nhà. Các địa điểm gần đó: trạm tàu và xe buýt theo MBTA, lối ra xa lộ theo MassDOT qua MassGIS, nhà hàng và quán cà phê theo dữ liệu địa điểm mở của Overture Maps Foundation (Meta, Microsoft, Foursquare và các nguồn khác), cập nhật hằng tháng, nên có thể thiếu quán mới mở hoặc còn quán vừa đóng cửa. Bản đồ © OpenStreetMap contributors.',
+      'Quãng đường và lộ trình lái xe do trang này tính trên dữ liệu đường sá của OpenStreetMap (© OpenStreetMap contributors, qua Overture Maps Foundation), chưa tính kẹt xe; nút Lái xe và Tàu/xe buýt mở Google Maps để xem chuyến đi mất bao lâu, và khoảng cách ghi “theo đường chim bay” là khi không tính được theo đường sá. Các địa điểm gần đó: trạm tàu và xe buýt theo MBTA, lối ra xa lộ theo MassDOT qua MassGIS, nhà hàng và quán cà phê theo dữ liệu địa điểm mở của Overture Maps Foundation (Meta, Microsoft, Foursquare và các nguồn khác), cập nhật hằng tháng, nên có thể thiếu quán mới mở hoặc còn quán vừa đóng cửa. Bản đồ © OpenStreetMap contributors.',
     sourcesGoogle:
-      'Bản đồ và thời gian đi lại theo Google. Nhà hàng và quán cà phê theo dữ liệu địa điểm mở của Overture Maps Foundation, cập nhật hằng tháng; trạm tàu và xe buýt theo MBTA, lối ra xa lộ theo MassDOT qua MassGIS. Khoảng cách không kèm thời gian là tính theo đường chim bay.',
+      'Bản đồ và thời gian đi lại theo Google. Quãng đường và lộ trình lái xe do trang này tính trên dữ liệu đường sá của OpenStreetMap (© OpenStreetMap contributors, qua Overture Maps Foundation). Nhà hàng và quán cà phê theo dữ liệu địa điểm mở của Overture Maps Foundation, cập nhật hằng tháng; trạm tàu và xe buýt theo MBTA, lối ra xa lộ theo MassDOT qua MassGIS.',
     kevinSees: 'Kevin có thể thấy trang này được mở lúc nào và những nơi anh/chị thêm vào.',
   },
 };
@@ -539,6 +570,9 @@ const NearbyBlock = ({
   platforms,
   trips,
   tripsPending,
+  routes,
+  routesPending,
+  onRoute,
 }: {
   lang: Lang;
   copy: PageCopy;
@@ -551,6 +585,11 @@ const NearbyBlock = ({
   /** Google's times to each place, in the order of `places`, when the Google map is up. */
   trips: (TripPair | null)[] | undefined;
   tripsPending: boolean;
+  /** Our road miles and routes to each place, in the order of `places`, once the server has answered. */
+  routes: (RoadRoute | null)[] | undefined;
+  routesPending: boolean;
+  /** Draw this home's route to place `i` on the map. */
+  onRoute: (i: number) => void;
 }) => {
   const { point, listing } = row;
   if (!point) return <p className="mt-3 text-sm text-gray-500">{copy.notOnMap}</p>;
@@ -573,9 +612,10 @@ const NearbyBlock = ({
   return (
     <ul className="mt-3 space-y-2 text-sm text-gray-700">
       {places.map((place, i) => {
+        const road = routes?.[i] ?? null;
         const miles = milesTo(point, place);
         const straight = miles === null ? '' : milesText(miles, lang);
-        const timed = tripLine(trips?.[i], lang);
+        const timed = tripLine(trips?.[i], lang, road?.miles ?? null);
         const urls = commuteUrls(from, place);
         return (
           <li key={`${place.lat},${place.lon},${i}`} className="rounded-lg bg-bone px-3 py-2.5">
@@ -586,13 +626,25 @@ const NearbyBlock = ({
                   <span className="font-semibold text-ink">{placeName(place)}</span>
                   <span className="numeral">: {timed}</span>
                 </span>
-              ) : (
+              ) : road ? (
                 <span className="min-w-0">
-                  {copy.fromPlace(<span className="numeral font-semibold text-ink">{straight}</span>, placeName(place))}
-                  {trips !== undefined && <span className="text-gray-500"> {copy.straightLine}</span>}
+                  {copy.fromPlaceByRoad(
+                    <span className="numeral font-semibold text-ink">{milesText(road.miles, lang)}</span>,
+                    placeName(place)
+                  )}
                   {tripsPending && (
                     <span className="block">
                       <Pending>{copy.timing}</Pending>
+                    </span>
+                  )}
+                </span>
+              ) : (
+                <span className="min-w-0">
+                  {copy.fromPlace(<span className="numeral font-semibold text-ink">{straight}</span>, placeName(place))}
+                  {!routesPending && <span className="text-gray-500"> {copy.straightLine}</span>}
+                  {(tripsPending || routesPending) && (
+                    <span className="block">
+                      <Pending>{tripsPending ? copy.timing : copy.routing}</Pending>
                     </span>
                   )}
                 </span>
@@ -607,6 +659,17 @@ const NearbyBlock = ({
                 <TrainFront className="h-3.5 w-3.5" aria-hidden />
                 {copy.transit}
               </button>
+              {road && (
+                <button
+                  type="button"
+                  onClick={() => onRoute(i)}
+                  className={pill('outline', 'xs')}
+                  aria-label={copy.routeTo(placeName(place))}
+                >
+                  <Route className="h-3.5 w-3.5" aria-hidden />
+                  {copy.route}
+                </button>
+              )}
             </span>
           </li>
         );
@@ -840,6 +903,19 @@ const ListingPicks = () => {
   const trips = google && tripsQuery.isSuccess && tripsQuery.data ? tripsQuery.data.trips : null;
   const tripsPending = google && places.length > 0 && (saving || !googleUp || tripsQuery.fetchStatus === 'fetching');
 
+  // Road miles and routes, worked out by the site and kept, on either map. A
+  // failure leaves the straight lines, which is what the page showed before.
+  const routesQuery = useQuery({
+    queryKey: ['picks-routes', key, homesSig, placesSig],
+    queryFn: () => fetchRoutes(key, homesAt, places),
+    enabled: !saving && places.length > 0 && homesAt.length > 0,
+    ...FOR_THE_VISIT,
+    retry: 1,
+  });
+  const roads = routesQuery.isSuccess && routesQuery.data ? routesQuery.data : null;
+  const routesPending = places.length > 0 && (saving || routesQuery.fetchStatus === 'fetching');
+  const roadMiles = (mls: string, i: number): number | null => roads?.[mls]?.[i]?.miles ?? null;
+
   const [sortBy, setSortBy] = useState<number | null>(null);
   useEffect(() => {
     if (sortBy !== null && sortBy >= places.length) setSortBy(null);
@@ -849,8 +925,13 @@ const ListingPicks = () => {
     sortBy === null || !places[sortBy]
       ? rows
       : trips
-      ? sortByTrip(rows, places[sortBy], (mls) => trips[mls]?.[sortBy]?.drive?.minutes ?? null)
-      : sortByPlace(rows, places[sortBy]);
+      ? sortByTrip(
+          rows,
+          places[sortBy],
+          (mls) => trips[mls]?.[sortBy]?.drive?.minutes ?? null,
+          (mls) => roadMiles(mls, sortBy)
+        )
+      : sortByPlace(rows, places[sortBy], (row) => roadMiles(row.mls, sortBy));
 
   /* ---- The map and the cards, together ----------------------------------- */
 
@@ -860,7 +941,7 @@ const ListingPicks = () => {
     [layers.transit, layers.bus, layers.dining]
   );
   const [selected, setSelected] = useState<string | null>(null);
-  const [focus, setFocus] = useState<{ mls: string } | null>(null);
+  const [focus, setFocus] = useState<MapFocus | null>(null);
   const mapBox = useRef<HTMLDivElement>(null);
 
   const mapHomes: MapHome[] = useMemo(
@@ -884,10 +965,19 @@ const ListingPicks = () => {
     setSelected(mls);
     document.getElementById(`home-${mls}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
-  const showOnMap = (mls: string) => {
+  const showOnMap = (mls: string, fit?: LatLon[]) => {
     setSelected(mls);
-    setFocus({ mls });
+    setFocus({ mls, fit });
     if (isPhoneWidth()) mapBox.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  // The selected home's routes, drawn on whichever map is up.
+  const selectedRoutes = useMemo(
+    () => (selected && roads?.[selected] ? roads[selected].flatMap((r) => (r ? [decodePolyline(r.path)] : [])) : []),
+    [selected, roads]
+  );
+  const showRoute = (mls: string, i: number) => {
+    const route = roads?.[mls]?.[i];
+    showOnMap(mls, route ? decodePolyline(route.path) : undefined);
   };
 
   const gone =
@@ -996,6 +1086,7 @@ const ListingPicks = () => {
                   layers={googleLayers}
                   selected={selected}
                   focus={focus}
+                  routes={selectedRoutes}
                   onSelect={pickFromMap}
                   reserve={() => reserveGoogleMap(key)}
                   onReady={() => setGoogleUp(true)}
@@ -1014,6 +1105,7 @@ const ListingPicks = () => {
                   layers={layers}
                   selected={selected}
                   focus={focus}
+                  routes={selectedRoutes}
                   onSelect={pickFromMap}
                   label={copy.mapLabel}
                   lang={lang}
@@ -1109,6 +1201,9 @@ const ListingPicks = () => {
                       platforms={platformsQuery.data ?? []}
                       trips={trips ? trips[row.mls] ?? [] : undefined}
                       tripsPending={tripsPending}
+                      routes={roads ? roads[row.mls] ?? [] : undefined}
+                      routesPending={routesPending}
+                      onRoute={(i) => showRoute(row.mls, i)}
                     />
                     {row.point && (
                       <button

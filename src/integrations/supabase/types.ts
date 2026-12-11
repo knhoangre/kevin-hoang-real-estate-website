@@ -710,6 +710,7 @@ export type Database = {
           owner_email: string
           phone: string
           server_updated_at: string
+          unit: string
           updated_at: string
         }
         ComputedFields: never
@@ -725,6 +726,7 @@ export type Database = {
           owner_email: string
           phone?: string
           server_updated_at?: string
+          unit?: string
           updated_at?: string
         }
         Update: {
@@ -739,6 +741,7 @@ export type Database = {
           owner_email?: string
           phone?: string
           server_updated_at?: string
+          unit?: string
           updated_at?: string
         }
         Relationships: []
@@ -827,6 +830,7 @@ export type Database = {
           line_items: NonNullable<Json>
           number: string
           owner_email: string
+          property: Json | null
           server_updated_at: string
           status: string
           tax_label: string
@@ -852,6 +856,7 @@ export type Database = {
           line_items?: NonNullable<Json>
           number?: string
           owner_email: string
+          property?: Json | null
           server_updated_at?: string
           status?: string
           tax_label?: string
@@ -876,6 +881,7 @@ export type Database = {
           line_items?: NonNullable<Json>
           number?: string
           owner_email?: string
+          property?: Json | null
           server_updated_at?: string
           status?: string
           tax_label?: string
@@ -1020,6 +1026,7 @@ export type Database = {
           line_items: NonNullable<Json>
           number: string | null
           owner_email: string
+          property: Json | null
           server_updated_at: string
           status: string
           tax_label: string
@@ -1046,6 +1053,7 @@ export type Database = {
           line_items?: NonNullable<Json>
           number?: string | null
           owner_email: string
+          property?: Json | null
           server_updated_at?: string
           status?: string
           tax_label?: string
@@ -1071,6 +1079,7 @@ export type Database = {
           line_items?: NonNullable<Json>
           number?: string | null
           owner_email?: string
+          property?: Json | null
           server_updated_at?: string
           status?: string
           tax_label?: string
@@ -1293,6 +1302,7 @@ export type Database = {
           label: string
           owner_email: string
           server_updated_at: string
+          unit: string
           updated_at: string
         }
         ComputedFields: never
@@ -1307,6 +1317,7 @@ export type Database = {
           label?: string
           owner_email: string
           server_updated_at?: string
+          unit?: string
           updated_at?: string
         }
         Update: {
@@ -1320,6 +1331,7 @@ export type Database = {
           label?: string
           owner_email?: string
           server_updated_at?: string
+          unit?: string
           updated_at?: string
         }
         Relationships: []
@@ -1347,6 +1359,7 @@ export type Database = {
           owner_email: string
           payment_instructions: string
           phone: string
+          price_list: Json | null
           server_updated_at: string
           tagline: string
           tax_label: string
@@ -1379,6 +1392,7 @@ export type Database = {
           owner_email: string
           payment_instructions?: string
           phone?: string
+          price_list?: Json | null
           server_updated_at?: string
           tagline?: string
           tax_label?: string
@@ -1410,6 +1424,7 @@ export type Database = {
           owner_email?: string
           payment_instructions?: string
           phone?: string
+          price_list?: Json | null
           server_updated_at?: string
           tagline?: string
           tax_label?: string
@@ -2022,6 +2037,57 @@ export type Database = {
           zip?: string | null
         }
         Relationships: []
+      }
+      listing_send_routes: {
+        Row: {
+          created_at: string
+          free_flow_minutes: number
+          home_lat: number
+          home_lon: number
+          miles: number
+          mls: string
+          path: string
+          place_lat: number
+          place_lon: number
+          roads_release: string
+          send_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          free_flow_minutes: number
+          home_lat: number
+          home_lon: number
+          miles: number
+          mls: string
+          path: string
+          place_lat: number
+          place_lon: number
+          roads_release: string
+          send_id: string
+        }
+        Update: {
+          created_at?: string
+          free_flow_minutes?: number
+          home_lat?: number
+          home_lon?: number
+          miles?: number
+          mls?: string
+          path?: string
+          place_lat?: number
+          place_lon?: number
+          roads_release?: string
+          send_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "listing_send_routes_send_id_fkey"
+            columns: ["send_id"]
+            isOneToOne: false
+            referencedRelation: "listing_sends"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       listing_sends: {
         Row: {

@@ -3,8 +3,8 @@
  *
  * PUBLIC. This function is the whole boundary around that link: listing_sends
  * is admin-only under RLS and has nothing for anon, so a key can be checked
- * nowhere else and the table cannot be enumerated. Two actions, both addressed
- * by the key and nothing else:
+ * nowhere else and the table cannot be enumerated. Every action is addressed by
+ * the key and nothing else:
  *
  *   open    The message as the page shows it — first names, Kevin's note, the
  *           homes, the places the client saved — and never an email, a phone
@@ -25,6 +25,19 @@
  *           GOOGLE_MAPS_SERVER_KEY secret is set, and nothing of it is stored:
  *           Google's terms do not allow keeping a travel time. See
  *           _shared/googleMaps.ts for what it costs.
+ *
+ *   routes  The road miles and the route from each home to each saved place,
+ *           worked out by this function on the roads the site stores
+ *           (public/data/roads/, OpenStreetMap's roads through Overture) and
+ *           KEPT in listing_send_routes: Kevin asked on 2026-12-10 for real
+ *           routes instead of straight lines, and to keep them for analysis,
+ *           which Google's terms do not allow and our own roads do. Same
+ *           request as `commute`, and the places again come from the row. A
+ *           pair already stored is read back, never worked out twice; only a
+ *           route that was found is stored, so a failure is tried again on the
+ *           next visit. At most MAX_ROUTES rows per message, and the work stops
+ *           at BUDGET_MS with `more: true` for the page to ask again, because a
+ *           function has two seconds of CPU. See _shared/roads.ts.
  *
  *   (There was a `dining` action, Google's restaurant count, until 2026-12-10.
  *   The page's restaurants are now stored on the site from Overture's open
@@ -50,6 +63,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.38.4';
 import { cleanHomePoints, cleanPlaces, homesOf, isShareKey, pageOf, placesOf } from '../_shared/listingPage.ts';
+import { encodePolyline, parseSquare, routeAll, simplifyPath, type LoadSquare, type Square } from '../_shared/roads.ts';
 import {
   matrixSku,
   matrixUnits,
@@ -90,13 +104,82 @@ const take = async (db: Db, sku: GoogleSku, units: number): Promise<boolean> => 
   return data === true;
 };
 
+/* -------------------------------------------------------------------------- */
+/* Our own roads                                                               */
+/* -------------------------------------------------------------------------- */
+
+/** Where the squares are served. The site, so the function and the build agree on one copy. */
+const ROADS = 'https://kevinhoang.co/data/roads';
+
+/** Rows kept per message. Twenty homes and three places are sixty; this is room for changes of mind. */
+const MAX_ROUTES = 400;
+
+/**
+ * No new place is started after this long. Sixty routes took 0.7 s under Deno
+ * on a laptop (2026-12-11) and a function is stopped at two seconds of CPU, so
+ * a busy machine finishes in two calls rather than none.
+ */
+const BUDGET_MS = 800;
+
+/** Squares kept between requests by a warm worker, cleared when the roads are refreshed. */
+const SQUARES_KEPT = 600;
+const squares = new Map<string, Square | null>();
+let roadsRelease: string | null = null;
+let releaseReadAt = 0;
+
+/** The release in index.json, read again every ten minutes. Throws when it cannot be read. */
+const currentRelease = async (): Promise<string> => {
+  if (roadsRelease && Date.now() - releaseReadAt < 10 * 60_000) return roadsRelease;
+  const res = await fetch(`${ROADS}/index.json`);
+  if (!res.ok) throw new Error(`The roads index answered HTTP ${res.status}`);
+  const index = await res.json();
+  const release = typeof index?.release === 'string' ? index.release : null;
+  if (!release) throw new Error('The roads index names no release');
+  if (release !== roadsRelease) squares.clear();
+  roadsRelease = release;
+  releaseReadAt = Date.now();
+  return release;
+};
+
+/** A square, or null where there is no road (a 404). Anything else THROWS, so no route is worked out on missing roads. */
+const loadSquare: LoadSquare = async (key) => {
+  if (squares.has(key)) return squares.get(key) ?? null;
+  const res = await fetch(`${ROADS}/${key === 'major' ? 'major' : `t/${key}`}.json`);
+  let square: Square | null = null;
+  if (res.status === 404) {
+    await res.body?.cancel();
+  } else {
+    if (!res.ok) throw new Error(`Road square ${key} answered HTTP ${res.status}`);
+    square = parseSquare(await res.json());
+    if (!square) throw new Error(`Road square ${key} could not be read`);
+  }
+  if (squares.size >= SQUARES_KEPT) squares.clear();
+  squares.set(key, square);
+  return square;
+};
+
+/** The route as stored: simplified until it fits the column (20,000 characters). */
+const storedPath = (path: { lat: number; lon: number }[]): string | null => {
+  for (const tolerance of [10, 30, 100, 300]) {
+    const encoded = encodePolyline(simplifyPath(path, tolerance));
+    if (encoded.length <= 20000) return encoded;
+  }
+  return null;
+};
+
+const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places;
+
+/** One home and one place, as both the stored rows and the request spell them. */
+const pairKey = (mls: string, homeLat: unknown, homeLon: unknown, placeLat: unknown, placeLon: unknown) =>
+  `${mls}|${Number(homeLat)}|${Number(homeLon)}|${Number(placeLat)}|${Number(placeLon)}`;
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
 
   try {
     const { action, key, places, homes } = await req.json();
 
-    if (action !== 'open' && action !== 'places' && action !== 'commute' && action !== 'map') {
+    if (action !== 'open' && action !== 'places' && action !== 'commute' && action !== 'routes' && action !== 'map') {
       return json({ error: 'Unknown action' }, 400);
     }
     if (!isShareKey(key)) return json(INVALID);
@@ -205,6 +288,110 @@ serve(async (req) => {
         places: saved.map((p) => `${p.lat},${p.lon}`),
         trips,
       });
+    }
+
+    // ---- routes -------------------------------------------------------------
+    if (action === 'routes') {
+      const { data: row, error } = await admin
+        .from('listing_sends')
+        .select('id, homes, places')
+        .eq('share_key', key)
+        .maybeSingle();
+      if (error) {
+        console.error('Could not read the message:', error.message);
+        return json({ error: 'This could not be loaded.' }, 500);
+      }
+      if (!row) return json(INVALID);
+
+      const points = cleanHomePoints(
+        homes,
+        homesOf(row.homes).map((h) => h.mlsNumber)
+      );
+      if (!points) return json({ error: 'Those homes are not on this page.' }, 400);
+
+      const saved = placesOf(row.places);
+      const signature = saved.map((p) => `${p.lat},${p.lon}`);
+      if (saved.length === 0) return json({ valid: true, places: signature, routes: {} });
+
+      const { data: stored, error: readError } = await admin
+        .from('listing_send_routes')
+        .select('mls, home_lat, home_lon, place_lat, place_lon, miles, path')
+        .eq('send_id', row.id)
+        .limit(MAX_ROUTES * 2);
+      if (readError) {
+        console.error('Could not read the stored routes:', readError.message);
+        return json({ error: 'This could not be loaded.' }, 500);
+      }
+      const found = new Map<string, { miles: number; path: string }>();
+      for (const r of stored ?? []) {
+        found.set(pairKey(r.mls, r.home_lat, r.home_lon, r.place_lat, r.place_lon), {
+          miles: Number(r.miles),
+          path: r.path,
+        });
+      }
+
+      let room = MAX_ROUTES - (stored?.length ?? 0);
+      let more = false;
+      const started = Date.now();
+      for (const place of saved) {
+        const missing = points.filter((p) => !found.has(pairKey(p.mls, p.lat, p.lon, place.lat, place.lon)));
+        if (missing.length === 0) continue;
+        if (room <= 0) break;
+        if (Date.now() - started > BUDGET_MS) {
+          more = true;
+          break;
+        }
+        let release: string;
+        let trips: Awaited<ReturnType<typeof routeAll>>;
+        try {
+          release = await currentRelease();
+          trips = await routeAll(
+            loadSquare,
+            place,
+            missing.slice(0, room).map((p) => ({ id: p.mls, point: p }))
+          );
+        } catch (err) {
+          // Roads that could not be read: the page keeps its straight lines and
+          // the next visit tries again.
+          console.warn('Routes could not be worked out:', err instanceof Error ? err.message : err);
+          break;
+        }
+        const rows = [];
+        for (const p of missing) {
+          const trip = trips.get(p.mls);
+          const path = trip ? storedPath(trip.path) : null;
+          if (!trip || !path) continue;
+          const miles = round(trip.miles, 2);
+          rows.push({
+            send_id: row.id,
+            mls: p.mls,
+            home_lat: p.lat,
+            home_lon: p.lon,
+            place_lat: place.lat,
+            place_lon: place.lon,
+            miles,
+            free_flow_minutes: round(trip.minutes, 1),
+            path,
+            roads_release: release,
+          });
+          found.set(pairKey(p.mls, p.lat, p.lon, place.lat, place.lon), { miles, path });
+        }
+        if (rows.length > 0) {
+          // A second tab working out the same pair at the same moment is not an error.
+          const { error: writeError } = await admin.from('listing_send_routes').upsert(rows, {
+            onConflict: 'send_id,mls,home_lat,home_lon,place_lat,place_lon',
+            ignoreDuplicates: true,
+          });
+          if (writeError) console.error('Could not keep the routes:', writeError.message);
+        }
+        room -= rows.length;
+      }
+
+      const routes: Record<string, ({ miles: number; path: string } | null)[]> = {};
+      for (const p of points) {
+        routes[p.mls] = saved.map((place) => found.get(pairKey(p.mls, p.lat, p.lon, place.lat, place.lon)) ?? null);
+      }
+      return json({ valid: true, places: signature, routes, ...(more ? { more: true } : {}) });
     }
 
     // ---- open ---------------------------------------------------------------

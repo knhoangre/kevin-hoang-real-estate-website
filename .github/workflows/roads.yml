@@ -1,0 +1,70 @@
+# Refreshes the roads stored for /picks: public/data/roads/.
+#
+# The road miles and routes on a client's page are worked out by the site on
+# OpenStreetMap's roads, which Overture Maps publishes in its transportation
+# data (scripts/sync-roads.py says what is kept). Roads change slowly, so this
+# runs four times a year, on the 25th of January, April, July and October,
+# after Overture's mid-month release. A square whose roads did not change is
+# written byte for byte as before, so a refresh commits only what changed. A
+# release already written is skipped, so running it by hand from the Actions
+# tab is always safe.
+#
+# It needs no key and no secret: Overture's files are public on Amazon S3.
+# Measured 2026-12-11: about 3.3 GB of memory at its peak, a minute or two.
+#
+# The commit is AUTHORED as knhoang10, the identity every deployed commit on
+# this repo carries: Vercel can refuse to deploy a push whose author it does not
+# recognise. GitHub's bot is the committer.
+name: Roads for client pages
+
+on:
+  schedule:
+    # 15:00 UTC, an hour after the restaurants' run on the same day.
+    - cron: '0 15 25 1,4,7,10 *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: roads
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: pip install duckdb==1.1.3
+
+      # Refuses to write fewer than MIN_MILES of road, or more than MAX_BYTES,
+      # which fails the run and leaves last quarter's files in place.
+      - run: python -I scripts/sync-roads.py
+
+      # Node 24 runs the .ts check directly (type stripping), as on a laptop. It
+      # reads the new roads: every square readable, the index matching, Beacon
+      # Street still one-way, and eight trips within 8% of the miles OSRM gave.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - run: node scripts/picks-check.ts
+
+      - name: Commit and push
+        run: |
+          git add public/data/roads
+          if git diff --cached --quiet; then
+            echo "No new release."
+            exit 0
+          fi
+          release=$(python -c "import json;print(json.load(open('public/data/roads/index.json'))['release'])")
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --author="knhoang10 <knhoang10@gmail.com>" -m "Roads for client pages: Overture $release"
+          git pull --rebase origin main
+          git push origin HEAD:main

@@ -160,6 +160,14 @@ psql_file "$REPO/supabase/migrations/20261211100000_google_usage.sql" -q 2>&1 \
 echo
 run_tests "$TESTS/google_usage_test.sql"
 
+# The road routes kept for a client's page, on the same messages.
+echo
+echo "Applying 20261212100000_listing_send_routes"
+psql_file "$REPO/supabase/migrations/20261212100000_listing_send_routes.sql" -q 2>&1 \
+  | grep -v 'NOTICE.*skipping' || true
+echo
+run_tests "$TESTS/listing_send_routes_test.sql"
+
 # Marketing documents and the bucket their uploaded pictures go in. The
 # migration writes policies on storage.objects, so Storage's two tables get a
 # stand-in first.

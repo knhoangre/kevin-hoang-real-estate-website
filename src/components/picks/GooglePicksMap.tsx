@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import type { MapHome } from '@/components/picks/PicksMap';
+import type { MapFocus, MapHome } from '@/components/picks/PicksMap';
 import { homePin, placePin } from '@/components/picks/pins';
 import { loadGoogleMaps, onGoogleMapsFailure } from '@/lib/googleMaps';
-import { placeName, type ClientPlace, type Lang } from '@/lib/picks';
+import { placeName, type ClientPlace, type Lang, type LatLon } from '@/lib/picks';
 
 /**
  * The client's /picks map on Google, when the site has a Google key (Kevin chose
@@ -22,6 +22,10 @@ import { placeName, type ClientPlace, type Lang } from '@/lib/picks';
  * older Marker class is deprecated. The layer switches are the map's own styles,
  * which work only on a map without a Map ID — the same reason.
  *
+ * The selected home's road routes are OUR data (worked out by the site on
+ * OpenStreetMap's roads), drawn as plain polylines: putting your own data on a
+ * Google map is what its terms allow, unlike putting Google's on another map.
+ *
  * Loaded in an effect, never at render: the page is prerendered in Node.
  */
 
@@ -40,7 +44,9 @@ interface Props {
   places: ClientPlace[];
   layers: GoogleLayers;
   selected: string | null;
-  focus: { mls: string } | null;
+  focus: MapFocus | null;
+  /** The selected home's routes to the client's places. */
+  routes?: LatLon[][];
   onSelect: (mls: string) => void;
   /**
    * Asked before every map this component creates: each is a map load against
@@ -127,6 +133,7 @@ const GooglePicksMap = ({
   layers,
   selected,
   focus,
+  routes,
   onSelect,
   reserve,
   onReady,
@@ -139,6 +146,8 @@ const GooglePicksMap = ({
   const transit = useRef<google.maps.TransitLayer | null>(null);
   const Pin = useRef<PinClass | null>(null);
   const pins = useRef<google.maps.OverlayView[]>([]);
+  const lines = useRef<google.maps.Polyline[]>([]);
+  const Line = useRef<typeof google.maps.Polyline | null>(null);
   const fitted = useRef('');
   const [ready, setReady] = useState(false);
   const select = useRef(onSelect);
@@ -161,7 +170,7 @@ const GooglePicksMap = ({
       }
       if (cancelled) return;
       const g = await loadGoogleMaps(apiKey, lang);
-      const { Map, OverlayView, TransitLayer } = (await g.maps.importLibrary('maps')) as google.maps.MapsLibrary;
+      const { Map, OverlayView, Polyline, TransitLayer } = (await g.maps.importLibrary('maps')) as google.maps.MapsLibrary;
       if (cancelled || !box.current || map.current) return;
       map.current = new Map(box.current, {
         center: { lat: 42.33, lng: -71.2 },
@@ -179,6 +188,7 @@ const GooglePicksMap = ({
       transit.current = new TransitLayer();
       if (layers.transit) transit.current.setMap(map.current);
       Pin.current = makePinClass(OverlayView);
+      Line.current = Polyline;
       setReady(true);
       up.current();
     })().catch(() => failed.current());
@@ -187,6 +197,8 @@ const GooglePicksMap = ({
       off();
       for (const pin of pins.current) pin.setMap(null);
       pins.current = [];
+      for (const line of lines.current) line.setMap(null);
+      lines.current = [];
       transit.current?.setMap(null);
       map.current = null;
     };
@@ -221,6 +233,31 @@ const GooglePicksMap = ({
     }
   }, [ready, homes, places, selected]);
 
+  // The selected home's routes: white under ink, so a route reads over a T line.
+  const routesKey = (routes ?? [])
+    .map((r) => (r.length ? `${r[0].lat},${r[0].lon}>${r[r.length - 1].lat},${r[r.length - 1].lon}:${r.length}` : ''))
+    .join(';');
+  useEffect(() => {
+    const m = map.current;
+    const L = Line.current;
+    if (!ready || !m || !L) return;
+    for (const line of lines.current) line.setMap(null);
+    lines.current = [];
+    for (const route of routes ?? []) {
+      if (route.length < 2) continue;
+      const path = route.map((p) => ({ lat: p.lat, lng: p.lon }));
+      for (const [color, weight, zIndex] of [
+        ['#ffffff', 8, 1],
+        ['#0d0d0f', 4.5, 2],
+      ] as const) {
+        lines.current.push(
+          new L({ map: m, path, strokeColor: color, strokeOpacity: 0.9, strokeWeight: weight, zIndex, clickable: false })
+        );
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, routesKey]);
+
   // Everything in view, once the homes are placed, and again only when the set
   // of points changes, so a client who has zoomed in is not thrown back out.
   useEffect(() => {
@@ -252,6 +289,12 @@ const GooglePicksMap = ({
     if (!ready || !m || !focus) return;
     const home = homes.find((h) => h.mls === focus.mls);
     if (!home?.point) return;
+    if (focus.fit && focus.fit.length > 0) {
+      const bounds = new google.maps.LatLngBounds();
+      for (const p of [home.point, ...focus.fit]) bounds.extend({ lat: p.lat, lng: p.lon });
+      m.fitBounds(bounds, 48);
+      return;
+    }
     m.panTo({ lat: home.point.lat, lng: home.point.lon });
     if ((m.getZoom() ?? 0) < 15) m.setZoom(15);
     // eslint-disable-next-line react-hooks/exhaustive-deps

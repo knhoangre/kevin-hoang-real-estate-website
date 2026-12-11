@@ -122,10 +122,24 @@ export const milesTo = (home: LatLon | null, place: ClientPlace): number | null 
 /**
  * Homes nearest a place first. Stable, so two homes the same distance keep
  * Kevin's order; a home with no point on the map goes last rather than first.
+ *
+ * By road miles when `roadMiles` has them for EVERY home on the map, by the
+ * straight line otherwise: a list half in one and half in the other would put
+ * a home 6 miles by road below one 7 miles as the crow flies.
  */
-export const sortByPlace = <T extends { point: LatLon | null }>(items: T[], place: ClientPlace): T[] =>
-  items
-    .map((item, i) => ({ item, i, miles: milesTo(item.point, place) }))
+export const sortByPlace = <T extends { point: LatLon | null }>(
+  items: T[],
+  place: ClientPlace,
+  roadMiles?: (item: T) => number | null
+): T[] => {
+  const onMap = items.filter((item) => item.point !== null);
+  const byRoad = roadMiles !== undefined && onMap.length > 0 && onMap.every((item) => roadMiles(item) !== null);
+  return items
+    .map((item, i) => ({
+      item,
+      i,
+      miles: item.point === null ? null : byRoad ? roadMiles!(item) : milesTo(item.point, place),
+    }))
     .sort((a, b) => {
       if (a.miles === null && b.miles === null) return a.i - b.i;
       if (a.miles === null) return 1;
@@ -133,6 +147,7 @@ export const sortByPlace = <T extends { point: LatLon | null }>(items: T[], plac
       return a.miles - b.miles || a.i - b.i;
     })
     .map((entry) => entry.item);
+};
 
 /**
  * Directions in Google Maps, by car and by transit: the real times, with traffic
@@ -241,9 +256,15 @@ export const minutesText = (minutes: number, lang: Lang = 'en'): string => {
 /**
  * A home's trip to one place, in one line: "38 min drive · 52 min by transit ·
  * 9.8 mi by road". Null when Google gave neither, and the page falls back to the
- * straight line.
+ * road miles or the straight line. The miles are OUR road miles where the page
+ * has them (`roadMiles`), Google's only where it does not, so a card never
+ * carries two road distances that disagree by a tenth.
  */
-export const tripLine = (pair: TripPair | null | undefined, lang: Lang = 'en'): string | null => {
+export const tripLine = (
+  pair: TripPair | null | undefined,
+  lang: Lang = 'en',
+  roadMiles: number | null = null
+): string | null => {
   if (!pair || (!pair.drive && !pair.transit)) return null;
   const parts: string[] = [];
   if (pair.drive) parts.push(`${minutesText(pair.drive.minutes, lang)} ${lang === 'vi' ? 'lái xe' : 'drive'}`);
@@ -252,8 +273,9 @@ export const tripLine = (pair: TripPair | null | undefined, lang: Lang = 'en'): 
   } else if (pair.drive && pair.transitAsked !== false) {
     parts.push(lang === 'vi' ? 'không có tuyến tàu/xe buýt' : 'no transit route');
   }
-  if (pair.drive?.miles !== null && pair.drive?.miles !== undefined) {
-    parts.push(lang === 'vi' ? `quãng đường ${milesText(pair.drive.miles, lang)}` : `${milesText(pair.drive.miles)} by road`);
+  const miles = roadMiles ?? pair.drive?.miles ?? null;
+  if (miles !== null) {
+    parts.push(lang === 'vi' ? `quãng đường ${milesText(miles, lang)}` : `${milesText(miles)} by road`);
   }
   return parts.join(' · ');
 };
@@ -309,10 +331,11 @@ export const tripsFor = (
 export const sortByTrip = <T extends { mls: string; point: LatLon | null }>(
   items: T[],
   place: ClientPlace,
-  driveMinutes: (mls: string) => number | null
+  driveMinutes: (mls: string) => number | null,
+  roadMiles?: (mls: string) => number | null
 ): T[] => {
   const anyTimes = items.some((item) => driveMinutes(item.mls) !== null);
-  if (!anyTimes) return sortByPlace(items, place);
+  if (!anyTimes) return sortByPlace(items, place, roadMiles && ((item) => roadMiles(item.mls)));
   return items
     .map((item, i) => ({ item, i, by: driveMinutes(item.mls) }))
     .sort((a, b) => {
@@ -322,6 +345,49 @@ export const sortByTrip = <T extends { mls: string; point: LatLon | null }>(
       return a.by - b.by || a.i - b.i;
     })
     .map((entry) => entry.item);
+};
+
+/* -------------------------------------------------------------------------- */
+/* Road miles and routes, worked out by this site                             */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One home's route to one place, from listing-page's `routes`: the miles by
+ * road and the route itself as an encoded polyline. Worked out on the roads the
+ * site stores (OpenStreetMap's, through Overture), with no traffic, which is why
+ * the page shows the miles and never a time. See supabase/functions/_shared/roads.ts.
+ */
+export interface RoadRoute {
+  miles: number;
+  path: string;
+}
+
+/**
+ * The server's answer to `routes`, read defensively, or null when it is for
+ * other places than the page now has. By MLS number, in the order of `places`;
+ * a pair with no route is null and the page keeps the straight line for it.
+ */
+export const routesFor = (
+  answer: { places?: unknown; routes?: unknown },
+  places: Pick<ClientPlace, 'lat' | 'lon'>[]
+): Record<string, (RoadRoute | null)[]> | null => {
+  const want = placeSignature(places);
+  const got = Array.isArray(answer.places) ? answer.places : null;
+  if (!got || got.length !== want.length || got.some((p, i) => p !== want[i])) return null;
+  if (!answer.routes || typeof answer.routes !== 'object') return null;
+  const out: Record<string, (RoadRoute | null)[]> = {};
+  for (const [mls, list] of Object.entries(answer.routes as Record<string, unknown>)) {
+    if (!Array.isArray(list)) continue;
+    out[mls] = want.map((_, j) => {
+      const entry = list[j];
+      if (!entry || typeof entry !== 'object') return null;
+      const { miles, path } = entry as Record<string, unknown>;
+      if (typeof miles !== 'number' || !Number.isFinite(miles) || miles < 0) return null;
+      if (typeof path !== 'string' || path.length === 0) return null;
+      return { miles, path };
+    });
+  }
+  return out;
 };
 
 /* -------------------------------------------------------------------------- */

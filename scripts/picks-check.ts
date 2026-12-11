@@ -7,7 +7,7 @@
  * Node runs the TypeScript directly (type stripping, Node 23+), so this imports
  * the modules the page and the edge function run rather than copies of them.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import {
   busLine,
   busNearby,
@@ -34,6 +34,7 @@ import {
   milesText,
   minutesText,
   placeSignature,
+  routesFor,
   sortByTrip,
   tripLine,
   tripsFor,
@@ -78,6 +79,25 @@ import {
 import { NEAR } from '../src/lib/picks.ts';
 import { allowanceLines, resetLine, stoppedText } from '../src/lib/googleAllowance.ts';
 import { statusLabel } from '../supabase/functions/_shared/listingEmail.ts';
+import {
+  F_MAJOR,
+  F_NOSNAP,
+  F_ONEWAY,
+  F_RESTRICTED,
+  ROAD_BOX,
+  TILE as ROAD_TILE,
+  buildGraph,
+  encodePolyline,
+  metersBetween,
+  parseSquare,
+  routeAll,
+  simplifyPath,
+  snap,
+  squareKey,
+  squaresForTrip,
+  type LatLon as RoadPoint,
+  type Square,
+} from '../supabase/functions/_shared/roads.ts';
 
 let failures = 0;
 const is = (actual: unknown, expected: unknown, label: string) => {
@@ -384,6 +404,187 @@ is(
   'I-95 (Route 128) · Exit 20 · 1.8 mi',
   'a highway as its name, its exit and how far'
 );
+
+/* ---- Road miles and routes, worked out by the site (_shared/roads.ts) ------ */
+
+// A square drawn by hand: nodes, and edges as [from, to, km/h, flags].
+const handSquare = (nodes: RoadPoint[], edges: [number, number, number, number][]): Square => ({
+  n: nodes.flatMap((p) => [Math.round(p.lat * 1e6), Math.round(p.lon * 1e6)]),
+  e: edges.flatMap(([a, b, kmh, flags]) => {
+    const m = Math.round(metersBetween(nodes[a], nodes[b]));
+    return [a, b, m, Math.round((m / (kmh / 3.6)) * 10), flags];
+  }),
+  k: edges.map(() => 0),
+  g: [],
+});
+// Four corners of a block in Newton: a slow street B-C, a fast road A-D, and a
+// home H and a place P each 22 m off a street, nearer B and C than A and D.
+const A = { lat: 42.31, lon: -71.195 };
+const B = { lat: 42.31, lon: -71.16 };
+const C = { lat: 42.34, lon: -71.16 };
+const D = { lat: 42.34, lon: -71.195 };
+const H = { lat: 42.3102, lon: -71.17 };
+const P = { lat: 42.3398, lon: -71.17 };
+const block = (dcFlags: number) =>
+  new Map([
+    [
+      squareKey(H.lat, H.lon),
+      handSquare(
+        [A, B, C, D, { lat: H.lat, lon: -71.199 }, { lat: H.lat, lon: -71.156 }],
+        [
+          [0, 1, 40, 0], // A-B
+          [1, 2, 25, 0], // B-C, slow
+          [0, 3, 90, 0], // A-D, fast
+          [2, 3, 60, dcFlags], // C-D, with or without a one-way C -> D
+          [4, 5, 100, F_NOSNAP | F_MAJOR], // a motorway straight through the home, joined to nothing
+        ]
+      ),
+    ],
+  ]);
+const KM = 1000 / 1609.344;
+const one = async (squares: Map<string, Square>, from: RoadPoint, to: RoadPoint) =>
+  (await routeAll(async (k) => squares.get(k) ?? null, to, [{ id: 'h', point: from }])).get('h') ?? null;
+const about = (miles: number | undefined, want: number, within: number) =>
+  miles !== undefined && Math.abs(miles - want) <= within;
+
+const viaB = (0.82 + 3.34 + 0.82) * KM; // the shorter way, on the slow street
+const viaD = (2.06 + 3.34 + 2.06) * KM; // the longer way, on the fast road
+const twoWay = await one(block(0), H, P);
+is(about(twoWay?.miles, viaD + 0.03, 0.06), true, `the quicker way, not the shorter one (${twoWay?.miles.toFixed(2)} mi; ${viaD.toFixed(2)} by the fast road, ${viaB.toFixed(2)} by the slow street)`);
+const oneWay = await one(block(F_ONEWAY), H, P);
+is(about(oneWay?.miles, viaB + 0.03, 0.06), true, `a one-way is not driven against its arrow (${oneWay?.miles.toFixed(2)} mi, the long way round)`);
+const back = await one(block(F_ONEWAY), P, H);
+is(about(back?.miles, viaD + 0.03, 0.06), true, `and is driven with it on the way back (${back?.miles.toFixed(2)} mi)`);
+is(
+  twoWay !== null && twoWay.path[0].lat === H.lat && twoWay.path[twoWay.path.length - 1].lat === P.lat,
+  true,
+  'the route runs from the home to the place, starting and ending at their own points'
+);
+const handGraph = buildGraph(block(0));
+const snapped = snap(handGraph, H);
+is(snapped !== null && (handGraph.ef[snapped.edge] & F_NOSNAP) === 0, true, 'a trip never starts on a motorway, even one through the home');
+is(snapped !== null && Math.round(snapped.off), 22, 'it starts on the street 22 m away, and those meters are in the miles');
+is(snap(handGraph, { lat: 42.33, lon: -71.12 }), null, 'an address more than a mile from any street has no route');
+is((await routeAll(async () => null, P, [{ id: 'h', point: H }])).size, 0, 'and with no roads at all, no route rather than a made-up one');
+let threw = false;
+try {
+  await routeAll(async () => {
+    throw new Error('offline');
+  }, P, [{ id: 'h', point: H }]);
+} catch {
+  threw = true;
+}
+is(threw, true, 'a square that could not be read is an error, never a route worked out without it');
+
+const greater = squaresForTrip({ lat: 42.33, lon: -71.19 }, { lat: 42.36, lon: -71.06 });
+is([greater.major, greater.keys.length], [false, 4 * 5], 'across Greater Boston every street is read');
+const springfield = squaresForTrip({ lat: 42.33, lon: -71.19 }, { lat: 42.1, lon: -72.59 });
+is([springfield.major, springfield.keys.length], [true, 18], 'to Springfield, the streets at each end and the big roads between');
+
+const wiggle: RoadPoint[] = [
+  { lat: 42.33, lon: -71.19 },
+  { lat: 42.33001, lon: -71.18 }, // a metre off the straight line
+  { lat: 42.33, lon: -71.17 },
+  { lat: 42.34, lon: -71.17 }, // a turn north
+];
+is(decodePolyline(encodePolyline(wiggle)), wiggle, 'a route is written in the encoding the page already reads');
+is(simplifyPath(wiggle, 10).length, 3, 'a bend of a metre is dropped from the line, a real turn is kept');
+
+const twoPlaces = [{ lat: 42.355411, lon: -71.057031 }, { lat: 42.3379, lon: -71.1056 }];
+const routesAnswer = {
+  places: placeSignature(twoPlaces),
+  routes: { '73500001': [{ miles: 9.41, path: '_p~iF~ps|U' }, null], '73500002': [{ miles: -1, path: 'x' }, { miles: 3, path: '' }] },
+};
+is(routesFor(routesAnswer, twoPlaces), { '73500001': [{ miles: 9.41, path: '_p~iF~ps|U' }, null], '73500002': [null, null] },
+  'routes are read by home and place, and a broken one is no route');
+is(routesFor(routesAnswer, [twoPlaces[1], twoPlaces[0]]), null, 'and routes worked out for other places are not shown under these');
+
+const roadRows = [
+  { mls: 'a', point: off(0, 2) }, // 2 mi as the crow flies, 6 by road
+  { mls: 'b', point: off(0, 3) }, // 3 mi, 4 by road
+  { mls: 'c', point: null },
+];
+const roadMilesOf: Record<string, number | null> = { a: 6, b: 4 };
+const there = placesFrom([{ label: 'Work', address: 'Newton Centre', ...HOME }])[0];
+is(sortByPlace(roadRows, there, (r) => roadMilesOf[r.mls] ?? null).map((r) => r.mls), ['b', 'a', 'c'], 'closest by road first');
+is(sortByPlace(roadRows, there, (r) => (r.mls === 'a' ? null : roadMilesOf[r.mls])).map((r) => r.mls), ['a', 'b', 'c'],
+  'but by the straight line while any home on the map has no road miles, never half and half');
+is(tripLine({ drive: { minutes: 38, miles: 9.8 }, transit: null, transitAsked: false }, 'en', 9.41), '38 min drive · 9.4 mi by road',
+  'beside Google\'s time the miles are ours, so a card has one road distance');
+
+// The roads themselves, as committed by scripts/sync-roads.py.
+const ROADS = new URL('../public/data/roads/', import.meta.url);
+const roadIndex = JSON.parse(readFileSync(new URL('index.json', ROADS), 'utf8'));
+const roadScript = readFileSync(new URL('../scripts/sync-roads.py', import.meta.url), 'utf8');
+const pyNumbers = (name: string) => (new RegExp(`^${name} = (.+)$`, 'm').exec(roadScript)?.[1] ?? '').split(',').map(Number);
+is(pyNumbers('TILE'), [ROAD_TILE], 'the script and the router cut the roads into the same squares');
+is([...pyNumbers('LAT0, LAT1'), ...pyNumbers('LON0, LON1')], [ROAD_BOX.lat0, ROAD_BOX.lat1, ROAD_BOX.lon0, ROAD_BOX.lon1],
+  'and agree where there are roads');
+is(['F_ONEWAY', 'F_NOSNAP', 'F_MAJOR', 'F_RESTRICTED'].map((f) => Number(new RegExp(`^${f} = (\\d+)`, 'm').exec(roadScript)?.[1])),
+  [F_ONEWAY, F_NOSNAP, F_MAJOR, F_RESTRICTED], 'and on what each flag means');
+const squareFiles = readdirSync(new URL('t/', ROADS)).filter((f) => f.endsWith('.json'));
+let roadBytes = statSync(new URL('major.json', ROADS)).size;
+let badSquares = 0;
+let strayNodes = 0;
+let badNames = 0;
+for (const file of squareFiles) {
+  const url = new URL(`t/${file}`, ROADS);
+  roadBytes += statSync(url).size;
+  const square = parseSquare(JSON.parse(readFileSync(url, 'utf8')));
+  if (!square) {
+    badSquares += 1;
+    continue;
+  }
+  if (!/^-?\d+_-?\d+\.json$/.test(file)) badNames += 1;
+  for (let i = 0; i < square.n.length; i += 2) {
+    const lat = square.n[i] / 1e6;
+    const lon = square.n[i + 1] / 1e6;
+    if (lat < ROAD_BOX.lat0 - 0.5 || lat > ROAD_BOX.lat1 + 0.5 || lon < ROAD_BOX.lon0 - 0.5 || lon > ROAD_BOX.lon1 + 0.5) strayNodes += 1;
+  }
+}
+is([squareFiles.length, roadBytes], [roadIndex.squares, roadIndex.bytes], 'the index counts the squares and the bytes that are there');
+is([badSquares, badNames, strayNodes], [0, 0, 0], 'every square reads, is named for its place, and holds Massachusetts');
+is(parseSquare(JSON.parse(readFileSync(new URL('major.json', ROADS), 'utf8'))) !== null, true, 'and so do the big roads');
+is(readFileSync(new URL('NOTICE.md', ROADS), 'utf8').includes('Open Database License'), true, 'the licence travels with the roads');
+
+const loadRoads = async (key: string): Promise<Square | null> => {
+  try {
+    return parseSquare(JSON.parse(readFileSync(new URL(key === 'major' ? 'major.json' : `t/${key}.json`, ROADS), 'utf8')));
+  } catch {
+    return null;
+  }
+};
+const roadMilesBetween = async (from: RoadPoint, to: RoadPoint) =>
+  (await routeAll(loadRoads, to, [{ id: 'h', point: from }])).get('h')?.miles ?? null;
+
+const beaconA = { lat: 42.353662, lon: -71.07903 };
+const beaconB = { lat: 42.351784, lon: -71.085992 };
+const [withArrow, against] = [await roadMilesBetween(beaconA, beaconB), await roadMilesBetween(beaconB, beaconA)];
+is(withArrow !== null && against !== null && withArrow < 0.5 && against > 1, true,
+  `Beacon Street is one-way outbound: ${withArrow?.toFixed(2)} mi one way, ${against?.toFixed(2)} mi back round the block`);
+
+// Eight trips from real listings, against OSRM (the open route engine) run on
+// OpenStreetMap's Massachusetts file on 2026-12-11. Measured over 200 trips
+// that day: 0.3% apart at the median, within 5.5% on nine in ten.
+const FEDERAL = { lat: 42.35541, lon: -71.05703 };
+const LONGWOOD = { lat: 42.3379, lon: -71.1056 };
+const FRAMINGHAM = { lat: 42.2985, lon: -71.4393 };
+const fixtures: [RoadPoint, RoadPoint, number][] = [
+  [{ lat: 42.39128, lon: -71.22651 }, { lat: 42.4854, lon: -71.1899 }, 8.54],
+  [{ lat: 42.20282, lon: -71.24875 }, FRAMINGHAM, 15.49],
+  [{ lat: 42.39132, lon: -71.11294 }, FEDERAL, 5.04],
+  [{ lat: 42.45606, lon: -71.08138 }, { lat: 42.36248, lon: -71.08623 }, 7.51],
+  [{ lat: 42.2659, lon: -70.96959 }, LONGWOOD, 11.25],
+  [{ lat: 42.31142, lon: -71.20682 }, FEDERAL, 11.09],
+  [{ lat: 42.31504, lon: -71.09397 }, LONGWOOD, 2.17],
+  [{ lat: 42.45081, lon: -71.22689 }, FRAMINGHAM, 19.73],
+];
+for (const [from, to, osrm] of fixtures) {
+  const miles = await roadMilesBetween(from, to);
+  const apart = miles === null ? null : Math.abs(miles - osrm) / osrm;
+  is(apart !== null && apart <= 0.08, true,
+    `${from.lat},${from.lon} to ${to.lat},${to.lon}: ${miles?.toFixed(2)} mi by our roads, ${osrm} by OSRM`);
+}
 
 /* ---- The T's lines --------------------------------------------------------- */
 

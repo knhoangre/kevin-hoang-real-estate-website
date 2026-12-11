@@ -21,6 +21,8 @@ node scripts/geocode-listings.ts         # backfill idx_geocodes from the US Cen
 node scripts/sync-market.ts              # this month's market reports into src/data/market (a GitHub Action runs it on the 3rd)
 docker run --rm -v "$PWD":/w -w /w python:3.12-slim sh -c "pip install -q duckdb==1.1.3 && python -I scripts/sync-places.py"
                                          # restaurants for /picks from Overture into public/data/places (an Action runs it on the 25th)
+docker run --rm -v "$PWD":/w -w /w python:3.12-slim sh -c "pip install -q duckdb==1.1.3 && python -I scripts/sync-roads.py"
+                                         # Massachusetts' roads for /picks' road miles, into public/data/roads (an Action runs it quarterly)
 ```
 
 Two things here are checks rather than generators, and both exit non-zero on failure:
@@ -40,11 +42,11 @@ node scripts/valuation-request-check.ts # the /home-valuation request: what it m
 node scripts/contact-email-check.ts    # the contact forms' email to Kevin: where it came from, its buttons, escaping; --html out.html renders one
 node scripts/showing-reminders-check.ts # the morning showing reminders: which calendar events count, who is emailed, the message
 node scripts/send-listings-check.ts    # Send listings: what the text and email say about a home (in English and Vietnamese), what a paste adds, the search's codes
-node scripts/picks-check.ts            # a client's /picks page: each home's lines, the T's lines, what the server lets in and out
+node scripts/picks-check.ts            # a client's /picks page: each home's lines, the T's lines, what the server lets in and out, the road router and the stored roads
 node scripts/search-filters-check.ts   # /search's buttons: old links, which ones combine, every market status reachable, the index predicates
 node scripts/site-visitors-check.ts    # /admin/visitors' labels and sentences, and who GA4 never counts (localhost, automated browsers, Kevin's devices)
 node scripts/zh-check.mjs              # the BUILT Chinese pages (after npm run build): language tags, Maggie's name, number and address, both brokerages, nothing saying Kevin speaks Chinese
-sh supabase/tests/run.sh          # the IDX comp migrations, the saved-homes RLS, saved investment analyses, the people on a showing tour and on a sent message, a sent message's page for the client, the Google allowance counter, the marketing documents, the showing reminders, the market email's subscribers AND who can read the CRM (needs Docker)
+sh supabase/tests/run.sh          # the IDX comp migrations, the saved-homes RLS, saved investment analyses, the people on a showing tour and on a sent message, a sent message's page for the client and the routes kept for it, the Google allowance counter, the marketing documents, the showing reminders, the market email's subscribers AND who can read the CRM (needs Docker)
 sh cockroach/tests/run.sh         # the sold database: its writer and its read endpoint (needs Docker)
 ```
 
@@ -2337,11 +2339,65 @@ are the server. `node scripts/picks-check.ts` runs both halves.
   - The Google map still shows Google's own restaurants as map labels (the
     "Restaurants & shops" switch); the line under each home is ours either way.
     The booklet's "Around the home" still asks Photon.
+- **Road miles and routes are our own, and kept** (Kevin, 2026-12-10: the
+  straight line "is not great", and "we should keep the data ... to do some
+  analysis"). A card says "9.4 mi by road from Work", and its Route button draws
+  the route on either map. Nothing outside could give both halves: Google's
+  terms forbid keeping its results even unused (no caching, no "creating
+  content from Google Maps Content"), openrouteservice's free plan forbids
+  business use, the public OSRM servers are volunteers' demos (one request a
+  second), and Mapbox, TomTom and HERE forbid keeping results. So it is ours:
+  - **The roads are stored on the site** by `scripts/sync-roads.py`, from
+    Overture's transportation data, which is OpenStreetMap's roads (ODbL):
+    2,000 squares of 1/20 degree in `public/data/roads/t/`, `major.json` (the
+    motorways, trunk and primary roads, for trips past `DETAIL_MAX` squares) and
+    `index.json`. 78,800 miles in 31 MB. A node is its coordinate in millionths,
+    so squares join by position and a square whose roads did not change is
+    byte-identical next release: git grows only by what changed. The release is
+    named in `index.json` alone. `TILE`, the box and the flags are shared with
+    [_shared/roads.ts](supabase/functions/_shared/roads.ts) and checked to agree.
+  - **One-ways are kept; turn bans are not** (9,710 segments carry one). Private
+    and destination-only ways cost five times their time, so they reach a home
+    on them and are never a shortcut. Service roads and paths are left out; an
+    address starts on the nearest street within a mile, never a motorway or a
+    ramp, and the straight metres to it are in the miles.
+  - **The router picks the quickest route with no traffic and reports its
+    miles.** Streets count 1.1x their speed (`STREET_SLOWER`, for lights and
+    turns); a charge per junction was tried and was far worse. Measured against
+    OSRM run locally on Geofabrik's Massachusetts file, 2026-12-11, 200 trips
+    from real listings to eight workplaces: 0.3% apart at the median, nine in ten
+    within 5.5%, 0.2% short on average. The worst (27%) are near-ties: OSRM's own
+    times for the two routes were a tenth of a minute apart. `picks-check` holds
+    eight of those trips to 8% and Beacon Street to its one-way.
+  - **`listing-page`'s `routes` action works them out and keeps them** in
+    `listing_send_routes` (`20261212100000_listing_send_routes`): the same request
+    as `commute`, places read from the row, stored pairs read back and only the
+    missing ones worked out, squares fetched from kevinhoang.co and kept by a warm
+    worker. Twenty homes and three places took 0.79 s under Deno; a function has
+    two seconds of CPU, so it starts no new place after 800 ms and answers
+    `more: true`, and the page asks again (four times at most). Only a route that
+    was found is stored, so a failure is tried again next visit; 400 rows per
+    message at most.
+  - **The table is kept for analysis**, with `free_flow_minutes` (never shown)
+    and the roads' release. Admin SELECT only; the function writes. A place the
+    client removes keeps its routes; deleting the message deletes them.
+  - **No drive time is shown from them**: there is no traffic in them, and Kevin
+    chose Google's buttons over a time without traffic (2026-12-09). Beside
+    Google's times the miles are ours, so a card never shows two road distances.
+    Sorting by a place uses road miles only when every home on the map has them.
+    The straight line is still there where a route is not, and says so.
+  - **The licence travels with the files** (`public/data/roads/NOTICE.md`: they
+    are offered under ODbL 1.0, being a database derived from OpenStreetMap),
+    and the page's footer credits OpenStreetMap through Overture, in both
+    languages.
+  - **`roads.yml` refreshes them quarterly**, on the 25th of January, April,
+    July and October, and commits as knhoang10 like the restaurants. Peak 3.3 GB
+    of memory, about a minute, measured.
 - **Google, capped at $0 — switched on by `SITE.googleMapsKey`, and off until
   Kevin sets it.** He found straight-line miles not good enough. With a key the
   page's map is Google's ([GooglePicksMap](src/components/picks/GooglePicksMap.tsx))
   and each place gets rush-hour drive and transit times from Route Matrix (the
-  next weekday, 8 AM Boston). It also counted restaurants (Places Text Search,
+  next weekday, 8 AM Boston); the miles beside them are the site's own (above). It also counted restaurants (Places Text Search,
   IDs only) until 2026-12-10, when the stored ones replaced it. Three of
   Google's rules decide the shape, and
   [_shared/googleMaps.ts](supabase/functions/_shared/googleMaps.ts) explains
@@ -2354,7 +2410,7 @@ are the server. `node scripts/picks-check.ts` runs both halves.
     homes, and reads the places from the row, never from the request. Times carry the places' signature (`placeSignature`, rounded
     coordinates), so a time can never appear under a place it was not asked for.
   - **The cap is Google's daily quotas**, set by Kevin in the Cloud console;
-    past them Google refuses and the page shows straight-line miles. The browser
+    past them Google refuses and the page shows the site's road miles. The browser
     key is public like the GA4 id, restricted to kevinhoang.co and the Maps
     JavaScript API. The server key is the `GOOGLE_MAPS_SERVER_KEY` function
     secret; without it `commute` answers `{configured: false}`.
@@ -2396,7 +2452,9 @@ are the server. `node scripts/picks-check.ts` runs both halves.
   the site. `20261210100000_listing_send_language` (language and the saved
   search) and `20261211100000_google_usage` (the counter) went first, the same
   way: the site's `map` call needs the function, and the function's counter
-  needs the migration.
+  needs the migration. `20261212100000_listing_send_routes` (the kept routes)
+  went the same way, the function before the site, so the page never asks for
+  `routes` from a function that does not know the action.
 
 #### Finding homes for a client (the search on `/admin/send-listings`)
 
@@ -3184,7 +3242,8 @@ deliberately runs *under* it use `pt-32`. `pt-16` is the old wrong value.
 
 - **`main` moves by itself on the 3rd and the 25th of every month**, when the
   market-reports workflow commits that month's reports and the places workflow
-  the month's restaurants. Fetch and rebase before pushing, and
+  the month's restaurants (and on the 25th of January, April, July and October
+  the roads workflow the quarter's roads). Fetch and rebase before pushing, and
   build the commit-on-no-branch recipe on top of `origin/main`, not on a local
   `main` that is a month behind.
 - **Adding an npm dependency means rebuilding the dev container.**
