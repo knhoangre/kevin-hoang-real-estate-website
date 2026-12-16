@@ -290,6 +290,8 @@ const ListingFinder = ({ criteria, onSearched, onMessage, onAdd, onRemove, full 
   const [total, setTotal] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // The last search failed: its empty list is not "nothing matches".
+  const [failed, setFailed] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ mls: string } | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
@@ -313,11 +315,14 @@ const ListingFinder = ({ criteria, onSearched, onMessage, onAdd, onRemove, full 
   }, [incoming]);
 
   // Folding takes a screen of form away from where the reader was, and the
-  // results then arrive under it. Put the finder's top under the navbar, in one
-  // step: otherwise the browser keeps whatever was on screen (the footer, once
-  // the page got shorter) where it was, and the results grow in above it.
+  // results then arrive under it. Put the section the finder is in (its heading
+  // and the finder) under the navbar, in one step: otherwise the browser keeps
+  // whatever was on screen (the footer, once the page got shorter) where it
+  // was, and the results grow in above it.
   useEffect(() => {
-    if (folded) rootRef.current?.scrollIntoView({ block: 'start' });
+    if (!folded) return;
+    const root = rootRef.current;
+    (root?.closest('section') ?? root)?.scrollIntoView({ block: 'start' });
   }, [folded]);
 
   // Any edit answers whatever the last refusal was about.
@@ -329,6 +334,7 @@ const ListingFinder = ({ criteria, onSearched, onMessage, onAdd, onRemove, full 
   const run = async (c: FinderCriteria, page: number) => {
     setBusy(true);
     setProblem(null);
+    setFailed(false);
     try {
       const found = await findListings(c, page);
       setResults((cur) => (page === 0 ? found.listings : [...cur, ...found.listings]));
@@ -337,7 +343,15 @@ const ListingFinder = ({ criteria, onSearched, onMessage, onAdd, onRemove, full 
     } catch (err) {
       console.error('Search failed:', err);
       setProblem('The search did not answer. Try again in a moment.');
-      setFolded(false);
+      setFailed(true);
+      // The first page failing opens the form, where Find homes is, and takes
+      // the last search's homes away: they are not what was just asked. A later
+      // page failing says so beside "Show more", which is what to press again.
+      if (page === 0) {
+        setResults([]);
+        setTotal(null);
+        setFolded(false);
+      }
     } finally {
       setBusy(false);
     }
@@ -730,7 +744,9 @@ const ListingFinder = ({ criteria, onSearched, onMessage, onAdd, onRemove, full 
           <p className="numeral text-base font-semibold text-ink" role="status">
             {busy && results.length === 0
               ? 'Searching…'
-              : total === 0 || (results.length === 0 && !busy)
+              : failed && results.length === 0
+                ? 'No answer from the search. Press Find homes to try again.'
+                : total === 0 || (results.length === 0 && !busy)
                 ? 'Nothing matches. Try a wider price range, more towns or fewer features.'
                 : `${total !== null ? `${total.toLocaleString('en-US')} ${total === 1 ? 'home matches' : 'homes match'}` : `${results.length} homes`}${
                     total !== null && total > results.length ? `, ${results.length} shown` : ''
@@ -856,6 +872,11 @@ const ListingFinder = ({ criteria, onSearched, onMessage, onAdd, onRemove, full 
             </div>
           )}
 
+          {folded && problem && results.length > 0 && (
+            <p role="alert" className="mt-4 text-sm text-red-800">
+              {problem}
+            </p>
+          )}
           {total !== null && results.length < total && (
             <button type="button" onClick={more} disabled={busy} className={pill('outline', 'sm', 'mt-4')}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}

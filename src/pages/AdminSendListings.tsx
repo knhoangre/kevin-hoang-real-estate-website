@@ -622,7 +622,8 @@ export default function AdminSendListings() {
           </div>
         </section>
 
-        <section>
+        {/* scroll-mt: the finder scrolls this section under the navbar after a search. */}
+        <section className="scroll-mt-24">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 className={`${SECTION_HEADING} mb-0`}>Find homes for them</h2>
             <button

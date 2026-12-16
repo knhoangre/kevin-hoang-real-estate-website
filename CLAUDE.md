@@ -2524,10 +2524,14 @@ the question; [listingFinderFetch.ts](src/lib/listingFinderFetch.ts) asks it.
   - Counts and A/C are buttons in a track. The answer that asks nothing
     ("Any") sits on a white thumb, and a narrowing one is ink.
   - A search folds the form to one line, with "Change the search" to open it
-    again, and brings the finder's top under the navbar. While the first page
-    loads, the results area keeps a screen's height. Without that, the page is
-    too short to scroll there, and Chrome's scroll anchoring then leaves the
-    reader at the footer as the results grow in above it.
+    again, and brings the finder's section (its heading and the finder) under
+    the navbar. While the first page loads, the results area keeps a screen's
+    height. Without that, the page is too short to scroll there, and Chrome's
+    scroll anchoring then leaves the reader at the footer as the results grow
+    in above it.
+  - A search that fails says it got no answer, never "Nothing matches", and
+    takes the last search's homes off the screen, since they are not what was
+    just asked.
 - **The search comes straight back to the finder as its `criteria` prop.** The
   finder records what it just sent (`seen`) before calling `onSearched`. Without
   that, the echo looked like a different client's search arriving and wiped the
