@@ -10,7 +10,7 @@ import { featureFilter, typesFor, type FinderCriteria } from '@/lib/listingFinde
 /** How many a page of results holds. A map of more than this is a cloud of pins. */
 export const FINDER_PAGE = 50;
 
-const COLUMNS = [...CARD_COLUMNS, 'first_seen_at', 'cooling', 'heating', 'garage_spaces', 'basement', 'year_built'].join(',');
+const COLUMNS = [...CARD_COLUMNS, 'first_seen_at', 'style', 'cooling', 'heating', 'garage_spaces', 'basement', 'year_built'].join(',');
 
 export type FinderListing = IdxListing;
 

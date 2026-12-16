@@ -29,9 +29,15 @@ import {
   featureFilter,
   featureLine,
   isBlankCriteria,
+  parseAmount,
   shortMoney,
+  STYLE_CHOICES,
   typesFor,
 } from '../src/lib/listingFinder.ts';
+import { IDX_CODES } from '../src/lib/idx-codes.ts';
+import { MA_TOWNS } from '../src/lib/maTowns.ts';
+import { isMaTown, matchTowns, resolveTown, TOWN_ALIASES } from '../src/lib/townSearch.ts';
+import { SITE } from '../src/lib/siteConfig.ts';
 import {
   MAX_HOMES,
   NOT_AVAILABLE,
@@ -563,6 +569,115 @@ is(
 is(criteriaFrom('nonsense'), BLANK_CRITERIA, 'and something that is not a search at all is a blank one');
 is(isBlankCriteria({ ...BLANK_CRITERIA, sort: 'newest' }), true, 'a sort alone asks nothing');
 is(isBlankCriteria({ ...BLANK_CRITERIA, garage: true }), false, 'a garage does');
+
+/* ---- Single-family styles (2026-12-15) ------------------------------------ */
+
+const sfStyles = Object.values(IDX_CODES.STYLE?.SF ?? {});
+is(
+  [...STYLE_CHOICES.map((s) => s.label)].sort(),
+  [...sfStyles].sort(),
+  "every single-family style in MLS PIN's codebook is offered, once"
+);
+is(STYLE_CHOICES.filter((s) => s.common).length, 16, 'sixteen are offered first, the rest under "more styles"');
+is(
+  featureFilter({ ...BLANK_CRITERIA, types: ['SF'], styles: ['Colonial', 'Cape'] }).or,
+  'and(prop_type.eq.SF,style.match."(^|,)(A|C)(,|$)")',
+  "Colonial or Cape are a single family's codes A and C, matched whole within its list of styles"
+);
+is(
+  featureFilter({ ...BLANK_CRITERIA, types: ['SF', 'CC'], styles: ['Colonial'] }).or,
+  'and(prop_type.eq.SF,style.match."(^|,)(A)(,|$)"),prop_type.eq.CC',
+  'with condos picked too, the style narrows the houses and every condo still comes'
+);
+is(
+  featureFilter({ ...BLANK_CRITERIA, types: ['CC'], styles: ['Colonial'] }),
+  { or: null, impossible: false },
+  'with single family not picked, a style asks nothing (A is "Detached" on a condo)'
+);
+is(
+  featureFilter({ ...BLANK_CRITERIA, types: ['SF'], styles: ['Victorian'], heat: ['gas'] }).or,
+  'and(prop_type.eq.SF,style.match."(^|,)(H)(,|$)",heating.match."(^|,)(N)(,|$)")',
+  'a style and a heat fuel on one house'
+);
+is(
+  criteriaLine({ ...BLANK_CRITERIA, types: ['SF', 'CC'], styles: ['Colonial', 'Gambrel/Dutch'], towns: ['Newton'] }),
+  'Single family (Colonial, Gambrel) or Condo · Newton',
+  'the styles are named beside single family'
+);
+is(
+  criteriaLine({ ...BLANK_CRITERIA, types: ['SF'], styles: ['Colonial', 'Cape', 'Ranch', 'Tudor'] }),
+  'Single family (4 styles)',
+  'and counted when there are many'
+);
+is(
+  criteriaFrom({ types: ['CC'], styles: ['Colonial'] }).styles,
+  [],
+  'a saved style without single family is not kept'
+);
+is(
+  criteriaFrom({ types: ['SF'], styles: ['Colonial', 'Igloo', 'Colonial', 'A'] }).styles,
+  ['Colonial'],
+  'and only real style names are, once'
+);
+is(featureLine({ prop_type: 'SF', style: 'A,K', cooling: 'A' }), 'Colonial, Antique · Central air', "a house's row names its styles");
+is(featureLine({ prop_type: 'SF', style: 'P' }), '', '"Other (See Remarks)" says nothing worth a line');
+is(featureLine({ prop_type: 'CC', style: 'A' }), '', 'and a condo\'s style code is not read as a house\'s');
+
+/* ---- Amounts as an agent types them ---------------------------------------- */
+
+is(
+  ['850k', '1.2m', '1.2', '850', '850,000', '$1,250,000', '.5m', '2mm'].map((t) => parseAmount(t)),
+  [850_000, 1_200_000, 1_200_000, 850_000, 850_000, 1_250_000, 500_000, 2_000_000],
+  'a price: k and m, and a bare small number read as agents say it (1.2 is $1.2M, 850 is $850k)'
+);
+is(['3500', '3.5k', '850'].map((t) => parseAmount(t, 'rent')), [3500, 3500, 850], 'a rent is taken as written');
+is(['abc', '', '1.2.3', '-5'].map((t) => parseAmount(t)), [null, null, null, null], 'and what is not an amount is nothing');
+is(
+  [criteriaFrom({ minPrice: 1_200_000, maxPrice: 800_000 }).minPrice, criteriaFrom({ minSqft: 3000, maxSqft: 1500 }).maxSqft],
+  [800_000, 3000],
+  'low and high typed the wrong way round are put the right way round'
+);
+
+/* ---- Massachusetts towns (2026-12-15) -------------------------------------- */
+
+is(MA_TOWNS.length >= 351, true, "MLS PIN's Massachusetts list has every city and town (351, and Devens)");
+is(MA_TOWNS.includes('Other') || MA_TOWNS.includes('Out of Town'), false, 'and not its placeholders');
+is(
+  SITE.areaServed.filter((t) => !MA_TOWNS.includes(t.name)).map((t) => t.name),
+  [],
+  "every town Kevin serves is spelled as MLS PIN spells it"
+);
+is(
+  Object.entries(TOWN_ALIASES).filter(([, town]) => !MA_TOWNS.includes(town)),
+  [],
+  'every other name leads to a real town'
+);
+const prefer = SITE.areaServed.map((t) => t.name);
+const first = (text: string) => matchTowns(text, { prefer })[0]?.town ?? null;
+is([first('Newto'), first('Quin'), first('newton'), first('  QUINCY ')], ['Newton', 'Quincy', 'Newton', 'Quincy'], 'the start of a name is the town (Kevin: "Newto or Quin")');
+is(first('n and'), 'North Andover', 'each word can be started: "n and" is North Andover');
+is(matchTowns('spring').map((m) => m.town), ['Springfield', 'West Springfield'], 'a word inside a name is offered after names that start with it');
+is(matchTowns('w', { prefer }).slice(0, 4).map((m) => m.town), ['Waltham', 'Wellesley', 'Weston', 'Winchester'], "Kevin's own towns come first");
+is(
+  matchTowns('n', { prefer }).every((m) => m.via === null),
+  true,
+  "a town's own name comes before a neighbourhood's"
+);
+is([first('Foxborough'), first('dorch'), first('JP'), first('mt wash')], ['Foxboro', 'Boston', 'Boston', 'Mount Washington'], 'other names lead to the town MLS PIN files them under');
+is([first('wellsley'), first('quincey')], ['Wellesley', 'Quincy'], 'a typo finds the town');
+is(matchTowns('xyzzy'), [], 'and nothing is nothing');
+is(matchTowns('newt', { exclude: ['Newton'] }).map((m) => m.town), [], 'a town already picked is not offered again');
+is(
+  [resolveTown('Newto'), resolveTown('newton'), resolveTown('Dorchester'), resolveTown('N'), resolveTown('Spring'), resolveTown('Dover NH')],
+  ['Newton', 'Newton', 'Boston', null, null, null],
+  'one town or none: "N" and "Spring" could be several, so they are not guessed'
+);
+is([isMaTown('Newton'), isMaTown('newton'), isMaTown('Newto')], [true, false, false], 'a town is a town as MLS PIN spells it');
+is(
+  criteriaFrom({ towns: ['Newto', 'quin', 'N', 'Newton', 'Atlantis'] }).towns,
+  ['Newton', 'Quincy'],
+  'a saved search with a typed-in "Newto" reads back as Newton; a non-town is dropped'
+);
 
 if (failures > 0) {
   console.error(`\n${failures} failed`);

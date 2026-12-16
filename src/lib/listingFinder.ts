@@ -17,11 +17,26 @@
  * Rentals carry no A/C codes at all (the codebook has no COOLING for them), so
  * the A/C choice is not offered for rent.
  *
+ * A SINGLE FAMILY'S STYLE IS A SET (Kevin, 2026-12-15: let him pick the styles a
+ * client wants). `style` holds codes like "A,K" (a Colonial that is also an
+ * Antique), and a home matches when any of its styles is one asked for. Styles
+ * are stored as the codebook's labels and turned into codes here, like heat,
+ * because "A" is Colonial on a house and Detached on a condo. They narrow the
+ * single families only: "Single family or Condo" with Colonial picked is
+ * Colonials and every condo, and with Single family not picked they are not
+ * asked at all. Every active single-family listing had a style on 2026-12-15
+ * (6,393 of 6,393), so picking styles leaves nothing out for want of one.
+ *
+ * Towns are Massachusetts towns as MLS PIN spells them (townSearch.ts). A saved
+ * town that is not one is read back as the town it starts ("Newto", which the
+ * old form let through, is Newton) or dropped.
+ *
  * `criteria` is saved on the message (20261210100000_listing_send_language), and
  * criteriaFrom() is how it is read back: anything it does not recognise is
  * dropped, so a search saved before a field existed still opens.
  */
 import { IDX_CODES, type IdxPropType } from './idx-codes.ts';
+import { resolveTown } from './townSearch.ts';
 
 export type FinderKind = 'sale' | 'rent';
 export type SaleType = 'SF' | 'CC' | 'MF';
@@ -33,6 +48,11 @@ export interface FinderCriteria {
   kind: FinderKind;
   /** Empty is every kind of home for sale. Ignored for rent. */
   types: SaleType[];
+  /**
+   * Single-family styles, as the codebook labels them ("Colonial"). Any of
+   * these; empty is any style. Only asked when `types` has SF.
+   */
+  styles: string[];
   /** Empty is all of Massachusetts. */
   towns: string[];
   minPrice: number | null;
@@ -55,6 +75,7 @@ export interface FinderCriteria {
 export const BLANK_CRITERIA: FinderCriteria = {
   kind: 'sale',
   types: [],
+  styles: [],
   towns: [],
   minPrice: null,
   maxPrice: null,
@@ -75,6 +96,64 @@ export const SALE_TYPES: { value: SaleType; label: string }[] = [
   { value: 'CC', label: 'Condo' },
   { value: 'MF', label: 'Multi-family' },
 ];
+
+/**
+ * The single-family styles, as the codebook labels them, with the name the form
+ * shows. `common` are the ones offered first: the sixteen most listed on
+ * 2026-12-15 (Colonial 2,574 of 6,393 active single families, Ranch 1,103, Cape
+ * 1,011, Contemporary 545 … Garrison 56), grouped the way they are related
+ * rather than by count. The rest, under "More styles", run A to Z with Other
+ * last.
+ */
+export const STYLE_CHOICES: { label: string; name: string; common: boolean }[] = [
+  ...[
+    'Colonial',
+    'Garrison',
+    'Cape',
+    'Ranch',
+    'Raised Ranch',
+    'Split Entry',
+    'Multi-Level',
+    'Contemporary',
+    'Victorian',
+    'Antique',
+    'Farmhouse',
+    'Craftsman',
+    'Bungalow',
+    'Cottage',
+    'Gambrel/Dutch',
+    'Shingle',
+  ].map((label) => ({ label, name: label === 'Gambrel/Dutch' ? 'Gambrel' : label, common: true })),
+  ...[
+    'Carriage House',
+    'Chateauesque',
+    'Colonial Revival',
+    'Dutch Colonial',
+    'Federal',
+    'French Colonial',
+    'Front to Back Split',
+    'Georgian',
+    'Gothic Revival',
+    'Greek Revival',
+    'Italianate',
+    'Lofted Split',
+    'Log',
+    'Mid-Century Modern',
+    'Neoclassical',
+    'Octagon',
+    'Prairie',
+    'Queen Anne',
+    'Saltbox',
+    'Second Empire',
+    'Spanish Colonial',
+    'Tudor',
+    'Villa',
+  ].map((label) => ({ label, name: label, common: false })),
+  { label: 'Other (See Remarks)', name: 'Other', common: false },
+];
+
+/** A style's name on the page. */
+export const styleName = (label: string): string => STYLE_CHOICES.find((s) => s.label === label)?.name ?? label;
 
 export const AC_CHOICES: { value: AcChoice; label: string }[] = [
   { value: 'central', label: 'Central air' },
@@ -141,7 +220,7 @@ export const HEAT_LABELS: Record<HeatFuel, string[]> = {
 };
 
 /** A type's codes for any of these labels, in a stable order. Unknown labels give nothing. */
-export const codesFor = (field: 'COOLING' | 'HEATING', type: IdxPropType, labels: string[]): string[] => {
+export const codesFor = (field: 'COOLING' | 'HEATING' | 'STYLE', type: IdxPropType, labels: string[]): string[] => {
   const book = IDX_CODES[field]?.[type] ?? {};
   const wanted = new Set(labels);
   return Object.entries(book)
@@ -158,19 +237,30 @@ export const hasAnyCode = (codes: string[]): string => `(^|,)(${codes.join('|')}
 export const typesFor = (c: FinderCriteria): IdxPropType[] =>
   c.kind === 'rent' ? ['RN'] : c.types.length > 0 ? [...c.types] : ['SF', 'CC', 'MF'];
 
+/** The styles a search really asks: single families picked, for sale. */
+export const stylesAsked = (c: FinderCriteria): string[] =>
+  c.kind === 'sale' && c.types.includes('SF') ? c.styles : [];
+
 /**
- * The A/C and heating filter as a PostgREST `or` — one `and(...)` per property
- * type — or null when neither is asked for. A type with no code for something
- * asked (rentals and A/C; a multi-family and air-source heat pumps) cannot match
- * and is left out; `impossible` says when that left nothing at all.
+ * The A/C, heating and style filter as a PostgREST `or` — one branch per
+ * property type — or null when none is asked for. A type with no code for
+ * something asked (rentals and A/C; a multi-family and air-source heat pumps)
+ * cannot match and is left out; `impossible` says when that left nothing at all.
+ * Styles are asked of the single-family branch alone.
  */
 export const featureFilter = (c: FinderCriteria): { or: string | null; impossible: boolean } => {
   const ac = c.kind === 'rent' ? null : c.ac;
-  if (!ac && c.heat.length === 0) return { or: null, impossible: false };
+  const styles = stylesAsked(c);
+  if (!ac && c.heat.length === 0 && styles.length === 0) return { or: null, impossible: false };
   const heatLabels = c.heat.flatMap((h) => HEAT_LABELS[h]);
   const branches: string[] = [];
   for (const type of typesFor(c)) {
     const parts = [`prop_type.eq.${type}`];
+    if (type === 'SF' && styles.length > 0) {
+      const codes = codesFor('STYLE', type, styles);
+      if (codes.length === 0) continue;
+      parts.push(`style.match."${hasAnyCode(codes)}"`);
+    }
     if (ac) {
       const codes = codesFor('COOLING', type, AC_LABELS[ac]);
       if (codes.length === 0) continue;
@@ -181,14 +271,18 @@ export const featureFilter = (c: FinderCriteria): { or: string | null; impossibl
       if (codes.length === 0) continue;
       parts.push(`heating.match."${hasAnyCode(codes)}"`);
     }
-    branches.push(`and(${parts.join(',')})`);
+    branches.push(parts.length === 1 ? parts[0] : `and(${parts.join(',')})`);
   }
   return branches.length === 0 ? { or: null, impossible: true } : { or: branches.join(','), impossible: false };
 };
 
-/** A listing's A/C and heat, read back for its row: "Central air · Gas heat". */
+/**
+ * A listing's style, A/C and heat, read back for its row: "Colonial · Central
+ * air · Gas heat". The style only on a single family, where it can be asked for.
+ */
 export const featureLine = (listing: {
   prop_type: string | null;
+  style?: string | null;
   cooling?: string | null;
   heating?: string | null;
   garage_spaces?: number | null;
@@ -200,6 +294,15 @@ export const featureLine = (listing: {
     return value.split(',').some((code) => codes.has(code.trim()));
   };
   const parts: string[] = [];
+  if (type === 'SF' && listing.style) {
+    const book = IDX_CODES.STYLE?.SF ?? {};
+    const names = listing.style
+      .split(',')
+      .map((code) => book[code.trim()])
+      .filter((label): label is string => Boolean(label) && label !== 'Other (See Remarks)')
+      .map(styleName);
+    if (names.length > 0) parts.push([...new Set(names)].join(', '));
+  }
   if (type !== 'RN') {
     if (has('COOLING', listing.cooling, AC_LABELS.central)) parts.push('Central air');
     else if (has('COOLING', listing.cooling, AC_LABELS.any)) parts.push('A/C');
@@ -216,10 +319,31 @@ export const featureLine = (listing: {
 /* Reading a saved search back                                                 */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * An amount as typed: "850,000", "$850k", "1.2m". For a sale, a bare number is
+ * read the way agents say prices: under 100 is millions ("1.2"), under 10,000
+ * is thousands ("850"). A rent is taken as written ("3500", or "3.5k"). The form
+ * writes the amount back out in full, so what was understood is on screen.
+ */
+export const parseAmount = (text: string, kind: FinderKind = 'sale'): number | null => {
+  const m = text.trim().toLowerCase().replace(/[$,\s]/g, '').match(/^(\d+(?:\.\d*)?|\.\d+)(k|m|mm)?$/);
+  if (!m) return null;
+  const n = Number(m[1]);
+  if (!Number.isFinite(n)) return null;
+  const scaled = m[2] === 'k' ? n * 1_000 : m[2] ? n * 1_000_000 : kind === 'rent' ? n : n < 100 ? n * 1_000_000 : n < 10_000 ? n * 1_000 : n;
+  return Math.round(scaled);
+};
+
 const num = (value: unknown, max: number): number | null => {
   const n = typeof value === 'string' && value.trim() ? Number(value.replace(/[$,\s]/g, '')) : value;
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n) : null;
 };
+
+/** Low then high, whichever way round they were typed. */
+const ordered = (a: number | null, b: number | null): [number | null, number | null] =>
+  a !== null && b !== null && a > b ? [b, a] : [a, b];
+
+const STYLE_LABELS = STYLE_CHOICES.map((s) => s.label);
 
 const oneOf = <T extends string>(value: unknown, options: readonly T[]): T | null =>
   typeof value === 'string' && (options as readonly string[]).includes(value) ? (value as T) : null;
@@ -231,18 +355,25 @@ const listOf = <T extends string>(value: unknown, options: readonly T[]): T[] =>
 export const criteriaFrom = (raw: unknown): FinderCriteria => {
   const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const towns = Array.isArray(r.towns)
-    ? [...new Set(r.towns.flatMap((t) => (typeof t === 'string' && t.trim() ? [t.trim().slice(0, 40)] : [])))].slice(0, 20)
+    ? [...new Set(r.towns.flatMap((t) => (typeof t === 'string' ? [resolveTown(t.slice(0, 60))] : [])))]
+        .filter((t): t is string => t !== null)
+        .slice(0, 20)
     : [];
+  const kind = oneOf(r.kind, ['sale', 'rent'] as const) ?? 'sale';
+  const types = listOf(r.types, ['SF', 'CC', 'MF'] as const);
+  const [minPrice, maxPrice] = ordered(num(r.minPrice, 100_000_000), num(r.maxPrice, 100_000_000));
+  const [minSqft, maxSqft] = ordered(num(r.minSqft, 100_000), num(r.maxSqft, 100_000));
   return {
-    kind: oneOf(r.kind, ['sale', 'rent'] as const) ?? 'sale',
-    types: listOf(r.types, ['SF', 'CC', 'MF'] as const),
+    kind,
+    types,
+    styles: kind === 'sale' && types.includes('SF') ? listOf(r.styles, STYLE_LABELS) : [],
     towns,
-    minPrice: num(r.minPrice, 100_000_000),
-    maxPrice: num(r.maxPrice, 100_000_000),
+    minPrice,
+    maxPrice,
     beds: num(r.beds, 20),
     baths: num(r.baths, 20),
-    minSqft: num(r.minSqft, 100_000),
-    maxSqft: num(r.maxSqft, 100_000),
+    minSqft,
+    maxSqft,
     minYear: num(r.minYear, 2100),
     ac: oneOf(r.ac, ['any', 'central'] as const),
     heat: listOf(r.heat, ['gas', 'oil', 'electric', 'heatpump', 'propane'] as const),
@@ -282,15 +413,25 @@ const range = (min: number | null, max: number | null, show: (n: number) => stri
 
 /**
  * The search in one line, for the client's row and the top of the results:
- * "Single family · Newton, Needham · $800k–$1.2M · 3+ bed · Central air · Gas heat".
+ * "Single family (Colonial, Cape) · Newton, Needham · $800k–$1.2M · 3+ bed ·
+ * Central air · Gas heat".
  */
 export const criteriaLine = (c: FinderCriteria): string => {
+  const styles = stylesAsked(c);
+  const styled =
+    styles.length === 0
+      ? ''
+      : styles.length <= 3
+        ? ` (${styles.map(styleName).join(', ')})`
+        : ` (${styles.length} styles)`;
   const kind =
     c.kind === 'rent'
       ? 'For rent'
       : c.types.length === 0
         ? 'For sale'
-        : SALE_TYPES.filter((t) => c.types.includes(t.value)).map((t) => t.label).join(' or ');
+        : SALE_TYPES.filter((t) => c.types.includes(t.value))
+            .map((t) => (t.value === 'SF' ? `${t.label}${styled}` : t.label))
+            .join(' or ');
   const parts = [
     kind,
     c.towns.length > 0 ? c.towns.join(', ') : null,

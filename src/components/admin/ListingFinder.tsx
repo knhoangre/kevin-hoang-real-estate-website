@@ -1,24 +1,40 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Check, ExternalLink, Loader2, Plus, Search, X } from 'lucide-react';
+import {
+  Building,
+  Building2,
+  Check,
+  ChevronDown,
+  ExternalLink,
+  Home,
+  Loader2,
+  Plus,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  type LucideIcon,
+} from 'lucide-react';
 import PicksMap, { type MapHome } from '@/components/picks/PicksMap';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import TownPicker from '@/components/admin/TownPicker';
 import { NativeSelect } from '@/components/ui/native-select';
-import { pill } from '@/lib/pill';
-import { photoUrl, townsWithListings } from '@/lib/idxSearch';
+import { pill, pillTab } from '@/lib/pill';
+import { photoUrl } from '@/lib/idxSearch';
 import { formatBathsShort, formatPrice } from '@/lib/listings';
 import { casedAddress, listingPath } from '@/lib/listingUrl';
+import { SITE } from '@/lib/siteConfig';
+import { resolveTown } from '@/lib/townSearch';
 import {
   AC_CHOICES,
   BLANK_CRITERIA,
   HEAT_CHOICES,
   SALE_TYPES,
   SORTS,
+  STYLE_CHOICES,
   criteriaFrom,
   criteriaLine,
   featureLine,
   isBlankCriteria,
+  parseAmount,
   type FinderCriteria,
   type HeatFuel,
   type SaleType,
@@ -32,6 +48,18 @@ import { homePoints } from '@/lib/picksFetch';
  * what the client wants, see every match in a list and on a map, and add the ones
  * worth sending. What he set is saved with the client's message (the page does
  * that through `onSearched`), so their search comes back next time.
+ *
+ * THE FORM WAS REBUILT ON 2026-12-15, when Kevin found it "very lacking": its
+ * dropdowns had no styling at all (NativeSelect draws only the chevron, and the
+ * finder passed it no classes, so they rendered as grey text with no border),
+ * the towns were a browser datalist beside an Add button that let any text
+ * through, and every control was a small chip or a bare box in one long grid.
+ * Now it is labelled rows — where, kind of home, style, price, rooms, size,
+ * features — with the town field of TownPicker, tiles for the kind of home,
+ * the single-family styles under it, buttons in a track for counts and for A/C,
+ * and amounts with their "$" and "sq ft" beside them. A search folds the form
+ * to one line ("Change the search" opens it), so the results come up where the
+ * button was rather than a screen below it.
  *
  * The map is the same Leaflet map as the client's page, on OpenStreetMap. Nothing
  * on it is Google's, so it costs nothing however often it is opened, and it is
@@ -57,6 +85,7 @@ interface Props {
 interface Form {
   kind: FinderCriteria['kind'];
   types: SaleType[];
+  styles: string[];
   towns: string[];
   minPrice: string;
   maxPrice: string;
@@ -77,6 +106,7 @@ const asText = (n: number | null) => (n === null ? '' : n.toLocaleString('en-US'
 const formOf = (c: FinderCriteria): Form => ({
   kind: c.kind,
   types: c.types,
+  styles: c.styles,
   towns: c.towns,
   minPrice: asText(c.minPrice),
   maxPrice: asText(c.maxPrice),
@@ -92,20 +122,169 @@ const formOf = (c: FinderCriteria): Form => ({
   sort: c.sort,
 });
 
-const toCriteria = (f: Form): FinderCriteria => criteriaFrom({ ...f, ac: f.ac || null });
-
-const CHIP =
-  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-champagne-ink';
-const chipClass = (on: boolean) =>
-  `${CHIP} ${on ? 'border-ink-deep bg-ink-deep text-white' : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400'}`;
+const toCriteria = (f: Form): FinderCriteria =>
+  criteriaFrom({
+    ...f,
+    ac: f.ac || null,
+    minPrice: parseAmount(f.minPrice, f.kind),
+    maxPrice: parseAmount(f.maxPrice, f.kind),
+  });
 
 const toggle = <T,>(list: T[], item: T): T[] => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
 
+/** Kevin's towns, offered first in the town list. */
+const MY_TOWNS = SITE.areaServed.map((t) => t.name);
+
+const TYPE_TILES: Record<SaleType, { icon: LucideIcon; note: string }> = {
+  SF: { icon: Home, note: 'A house on its own lot' },
+  CC: { icon: Building2, note: 'Townhouses too' },
+  MF: { icon: Building, note: 'Two or more units' },
+};
+
+const COMMON_STYLES = STYLE_CHOICES.filter((s) => s.common);
+const MORE_STYLES = STYLE_CHOICES.filter((s) => !s.common);
+
+const BEDS = ['', '1', '2', '3', '4', '5'].map((v) => ({ value: v, label: v ? `${v}+` : 'Any' }));
+const BATHS = ['', '1', '2', '3', '4'].map((v) => ({ value: v, label: v ? `${v}+` : 'Any' }));
+const COOLING = [{ value: '', label: 'No preference' }, ...[...AC_CHOICES].reverse()];
+
+const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-champagne-ink';
+const FIELD =
+  'numeral h-11 w-full rounded-lg border border-gray-300 bg-white text-base text-ink placeholder:text-gray-400 transition-colors focus:border-ink-deep focus:outline-none focus:ring-1 focus:ring-ink-deep md:text-sm';
+
+/** One labelled row of the form: the label on the left on a wide screen, above on a phone. */
+const Row = ({
+  label,
+  id,
+  htmlFor,
+  hint,
+  children,
+}: {
+  label: string;
+  id: string;
+  htmlFor?: string;
+  hint?: React.ReactNode;
+  children: React.ReactNode;
+}) => (
+  <div className="grid gap-3 py-5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-6">
+    {htmlFor ? (
+      <label id={id} htmlFor={htmlFor} className="text-sm font-semibold text-ink sm:pt-3">
+        {label}
+      </label>
+    ) : (
+      <p id={id} className="text-sm font-semibold text-ink sm:pt-3">
+        {label}
+      </p>
+    )}
+    <div className="min-w-0">
+      {children}
+      {hint && <div className="mt-2 text-xs leading-relaxed text-gray-500">{hint}</div>}
+    </div>
+  </div>
+);
+
+/** A labelled control inside a row: "Bedrooms" over its buttons. */
+const Field = ({ label, id, htmlFor, children }: { label: string; id: string; htmlFor?: string; children: React.ReactNode }) => (
+  <div className="min-w-0">
+    {htmlFor ? (
+      <label id={id} htmlFor={htmlFor} className="mb-1.5 block text-xs font-medium text-gray-500">
+        {label}
+      </label>
+    ) : (
+      <p id={id} className="mb-1.5 text-xs font-medium text-gray-500">
+        {label}
+      </p>
+    )}
+    {children}
+  </div>
+);
+
+/**
+ * One choice of several, as buttons in a track: Any, 1+, 2+ … The answer that
+ * asks nothing ("Any", "No preference", the empty value) sits on a white thumb;
+ * an answer that narrows the search is ink, so a glance down the form shows
+ * what is being asked.
+ */
+const Segmented = ({
+  value,
+  options,
+  onChange,
+  labelledBy,
+}: {
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+  labelledBy: string;
+}) => (
+  <div role="group" aria-labelledby={labelledBy} className="inline-flex max-w-full flex-wrap gap-1 rounded-xl bg-gray-100 p-1">
+    {options.map((o) => {
+      const on = o.value === value;
+      return (
+        <button
+          key={o.value || 'any'}
+          type="button"
+          aria-pressed={on}
+          onClick={() => onChange(o.value)}
+          className={`numeral min-h-[2.5rem] min-w-[2.75rem] rounded-lg px-3 text-sm font-semibold transition-colors ${FOCUS} ${
+            on
+              ? o.value
+                ? 'bg-ink-deep text-white shadow-sm'
+                : 'bg-white text-ink shadow-sm ring-1 ring-gray-200'
+              : 'text-gray-600 hover:bg-white hover:text-ink'
+          }`}
+        >
+          {o.label}
+        </button>
+      );
+    })}
+  </div>
+);
+
+/** One of several that can be on together: a heat fuel, a style, a garage. */
+const Chip = ({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) => (
+  <button
+    type="button"
+    aria-pressed={on}
+    onClick={onClick}
+    className={`inline-flex min-h-[2.5rem] items-center rounded-full border px-4 text-sm font-medium transition-colors ${FOCUS} ${
+      on ? 'border-ink-deep bg-ink-deep text-white' : 'border-gray-300 bg-white text-gray-700 hover:border-ink-deep hover:text-ink'
+    }`}
+  >
+    {children}
+  </button>
+);
+
+/** A box with what its number is beside it: "$" before a price, "sq ft" after a size. */
+const Amount = ({
+  before,
+  after,
+  ...props
+}: { before?: string; after?: string } & React.InputHTMLAttributes<HTMLInputElement>) => (
+  <div className="relative min-w-0 flex-1">
+    {before && (
+      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-500" aria-hidden>
+        {before}
+      </span>
+    )}
+    <input {...props} autoComplete="off" className={`${FIELD} ${before ? 'pl-7' : 'pl-3'} ${after ? 'pr-14' : 'pr-3'}`} />
+    {after && (
+      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-500" aria-hidden>
+        {after}
+      </span>
+    )}
+  </div>
+);
+
+const digits = (text: string, max: number) => text.replace(/[^\d,]/g, '').slice(0, max);
+
 const ListingFinder = ({ criteria, onSearched, onMessage, onAdd, onRemove, full }: Props) => {
   const [form, setForm] = useState<Form>(() => formOf(criteria));
-  const [town, setTown] = useState('');
+  const [townText, setTownText] = useState('');
+  const [moreStyles, setMoreStyles] = useState(false);
   // What was last searched: the results belong to it, not to the form being edited.
   const [asked, setAsked] = useState<FinderCriteria | null>(null);
+  // After a search the form folds to one line, so the results are where the button was.
+  const [folded, setFolded] = useState(false);
   const [pages, setPages] = useState(1);
   const [results, setResults] = useState<FinderListing[]>([]);
   const [total, setTotal] = useState<number | null>(null);
@@ -114,6 +293,7 @@ const ListingFinder = ({ criteria, onSearched, onMessage, onAdd, onRemove, full 
   const [selected, setSelected] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ mls: string } | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   // A different client's search arriving from the page (a message opened, a new
   // one started) replaces the form. Typing never comes back through here.
@@ -123,26 +303,27 @@ const ListingFinder = ({ criteria, onSearched, onMessage, onAdd, onRemove, full 
     if (incoming === seen.current) return;
     seen.current = incoming;
     setForm(formOf(criteria));
+    setTownText('');
+    setProblem(null);
     setAsked(null);
+    setFolded(false);
     setResults([]);
     setTotal(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [incoming]);
 
-  const towns = useQuery({
-    queryKey: ['finder-towns'],
-    queryFn: townsWithListings,
-    staleTime: 60 * 60 * 1000,
-  });
-  const townNames = useMemo(() => (towns.data ?? []).map((t) => t.town).sort(), [towns.data]);
+  // Folding takes a screen of form away from where the reader was, and the
+  // results then arrive under it. Put the finder's top under the navbar, in one
+  // step: otherwise the browser keeps whatever was on screen (the footer, once
+  // the page got shorter) where it was, and the results grow in above it.
+  useEffect(() => {
+    if (folded) rootRef.current?.scrollIntoView({ block: 'start' });
+  }, [folded]);
 
-  const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
-
-  const addTown = (name: string) => {
-    const match = townNames.find((t) => t.toLowerCase() === name.trim().toLowerCase()) ?? name.trim();
-    if (!match) return;
-    setForm((f) => (f.towns.includes(match) ? f : { ...f, towns: [...f.towns, match].slice(0, 20) }));
-    setTown('');
+  // Any edit answers whatever the last refusal was about.
+  const set = <K extends keyof Form>(key: K, value: Form[K]) => {
+    setProblem(null);
+    setForm((f) => ({ ...f, [key]: value }));
   };
 
   const run = async (c: FinderCriteria, page: number) => {
@@ -156,6 +337,7 @@ const ListingFinder = ({ criteria, onSearched, onMessage, onAdd, onRemove, full 
     } catch (err) {
       console.error('Search failed:', err);
       setProblem('The search did not answer. Try again in a moment.');
+      setFolded(false);
     } finally {
       setBusy(false);
     }
@@ -163,16 +345,35 @@ const ListingFinder = ({ criteria, onSearched, onMessage, onAdd, onRemove, full 
 
   const search = (e?: React.FormEvent) => {
     e?.preventDefault();
-    // A town still in the box counts, as if Add had been pressed.
-    const withTown = town.trim() ? { ...form, towns: [...new Set([...form.towns, town.trim()])] } : form;
-    if (withTown !== form) {
-      setForm(withTown);
-      setTown('');
+    setProblem(null);
+    let next = form;
+    // A town still being typed counts, if it is one town.
+    const typed = townText.trim();
+    if (typed) {
+      const town = resolveTown(typed);
+      if (!town) {
+        setProblem(`“${typed}” is not one Massachusetts town. Pick it from the list under the field, or clear it.`);
+        return;
+      }
+      next = { ...form, towns: form.towns.includes(town) ? form.towns : [...form.towns, town].slice(0, 20) };
+      setTownText('');
     }
-    const c = toCriteria(withTown);
+    for (const [key, words] of [
+      ['minPrice', 'lowest'],
+      ['maxPrice', 'highest'],
+    ] as const) {
+      if (next[key].trim() && parseAmount(next[key], next.kind) === null) {
+        setProblem(`The ${words} ${next.kind === 'rent' ? 'rent' : 'price'} is not an amount. Try 850k, 1.2m or 1,200,000.`);
+        return;
+      }
+    }
+    const c = toCriteria(next);
+    // The form shows what was understood: amounts written out, low before high.
+    setForm({ ...formOf(c), styles: next.styles });
     setAsked(c);
     setPages(1);
     setSelected(null);
+    setFolded(true);
     void run(c, 0);
     // The page keeps the search and hands it straight back as `criteria`: that
     // is this search coming home, not another client's arriving, and must not
@@ -212,209 +413,334 @@ const ListingFinder = ({ criteria, onSearched, onMessage, onAdd, onRemove, full 
   };
 
   const rent = form.kind === 'rent';
+  const houses = !rent && form.types.includes('SF');
   const unplaced = results.length > 0 && points.isSuccess ? mapHomes.filter((h) => !h.point).length : 0;
+  const blank = !townText.trim() && isBlankCriteria(toCriteria(form)) && form.styles.length === 0;
+  const moreShown = moreStyles ? MORE_STYLES : MORE_STYLES.filter((s) => form.styles.includes(s.label));
+  // Whole amounts as soon as the box is left: "850k" becomes 850,000, so what
+  // the search will use is on screen before it runs.
+  const settleAmount = (key: 'minPrice' | 'maxPrice') => {
+    const n = parseAmount(form[key], form.kind);
+    if (n !== null) set(key, n.toLocaleString('en-US'));
+  };
+  const settleSize = (key: 'minSqft' | 'maxSqft') => {
+    const n = Number(form[key].replace(/,/g, ''));
+    if (form[key].trim() && Number.isFinite(n)) set(key, Math.round(n).toLocaleString('en-US'));
+  };
 
   return (
-    <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
-      <form onSubmit={search} className="space-y-5 p-4 sm:p-6">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="For sale or for rent">
-          {(['sale', 'rent'] as const).map((k) => (
-            <button key={k} type="button" aria-pressed={form.kind === k} onClick={() => set('kind', k)} className={chipClass(form.kind === k)}>
-              {k === 'sale' ? 'For sale' : 'For rent'}
-            </button>
-          ))}
-          {!rent && <span className="mx-1 hidden w-px bg-gray-200 sm:block" aria-hidden />}
-          {!rent &&
-            SALE_TYPES.map((t) => (
-              <button
-                key={t.value}
-                type="button"
-                aria-pressed={form.types.includes(t.value)}
-                onClick={() => set('types', toggle(form.types, t.value))}
-                className={chipClass(form.types.includes(t.value))}
-              >
-                {t.label}
-              </button>
-            ))}
+    <div ref={rootRef} className="scroll-mt-24 rounded-2xl border border-gray-200 bg-white shadow-sm">
+      {folded && asked ? (
+        <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-gray-500">Their search</p>
+            <p className="numeral mt-1 break-words text-sm font-medium text-ink">
+              {isBlankCriteria(asked) ? 'Every home for sale in Massachusetts' : criteriaLine(asked)}
+            </p>
+          </div>
+          <button type="button" onClick={() => setFolded(false)} className={pill('outline', 'xs', 'shrink-0 self-start sm:self-auto')}>
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
+            Change the search
+          </button>
         </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="finder-town">Towns</Label>
-          <div className="flex gap-2">
-            <Input
-              id="finder-town"
-              list="finder-town-list"
-              autoComplete="off"
-              placeholder={form.towns.length > 0 ? 'Add another town' : 'Every town, or type one: Newton'}
-              value={town}
-              onChange={(e) => setTown(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && town.trim()) {
-                  e.preventDefault();
-                  addTown(town);
-                }
-              }}
-            />
-            <button type="button" onClick={() => addTown(town)} disabled={!town.trim()} className={pill('outline', 'sm', 'shrink-0')}>
-              <Plus className="h-4 w-4" aria-hidden />
-              Add
-            </button>
-            <datalist id="finder-town-list">
-              {townNames.map((t) => (
-                <option key={t} value={t} />
+      ) : (
+        <form onSubmit={search} noValidate>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 sm:px-6">
+            <div role="group" aria-label="For sale or for rent" className="inline-flex rounded-full bg-gray-100 p-1">
+              {(['sale', 'rent'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={form.kind === k}
+                  onClick={() => {
+                    if (k === form.kind) return;
+                    // A sale price is never a rent, nor the other way round.
+                    setProblem(null);
+                    setForm((f) => ({ ...f, kind: k, minPrice: '', maxPrice: '' }));
+                  }}
+                  className={pillTab(form.kind === k)}
+                >
+                  {k === 'sale' ? 'For sale' : 'For rent'}
+                </button>
               ))}
-            </datalist>
-          </div>
-          {form.towns.length > 0 && (
-            <ul className="flex flex-wrap gap-2 pt-1">
-              {form.towns.map((t) => (
-                <li key={t}>
-                  <button
-                    type="button"
-                    onClick={() => set('towns', form.towns.filter((x) => x !== t))}
-                    className="inline-flex items-center gap-1 rounded-full bg-bone px-3 py-1 text-xs font-semibold text-ink ring-1 ring-gray-200 hover:ring-gray-400"
-                    aria-label={`Remove ${t}`}
-                  >
-                    {t}
-                    <X className="h-3.5 w-3.5" aria-hidden />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="finder-min">{rent ? 'Rent from' : 'Price from'}</Label>
-            <Input id="finder-min" inputMode="numeric" autoComplete="off" placeholder="$" value={form.minPrice} onChange={(e) => set('minPrice', e.target.value)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="finder-max">to</Label>
-            <Input id="finder-max" inputMode="numeric" autoComplete="off" placeholder="$" value={form.maxPrice} onChange={(e) => set('maxPrice', e.target.value)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="finder-beds">Bedrooms</Label>
-            <NativeSelect id="finder-beds" value={form.beds} onChange={(e) => set('beds', e.target.value)}>
-              <option value="">Any</option>
-              {[1, 2, 3, 4, 5].map((n) => (
-                <option key={n} value={n}>
-                  {n}+
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="finder-baths">Full baths</Label>
-            <NativeSelect id="finder-baths" value={form.baths} onChange={(e) => set('baths', e.target.value)}>
-              <option value="">Any</option>
-              {[1, 2, 3, 4].map((n) => (
-                <option key={n} value={n}>
-                  {n}+
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="finder-minsqft">Sq ft from</Label>
-            <Input id="finder-minsqft" inputMode="numeric" autoComplete="off" value={form.minSqft} onChange={(e) => set('minSqft', e.target.value)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="finder-maxsqft">to</Label>
-            <Input id="finder-maxsqft" inputMode="numeric" autoComplete="off" value={form.maxSqft} onChange={(e) => set('maxSqft', e.target.value)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="finder-year">Built in or after</Label>
-            <Input id="finder-year" inputMode="numeric" autoComplete="off" placeholder="1990" value={form.minYear} onChange={(e) => set('minYear', e.target.value)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="finder-ac">A/C</Label>
-            <NativeSelect id="finder-ac" value={rent ? '' : form.ac} disabled={rent} onChange={(e) => set('ac', e.target.value)}>
-              <option value="">{rent ? 'Not listed for rentals' : 'No preference'}</option>
-              {AC_CHOICES.map((a) => (
-                <option key={a.value} value={a.value}>
-                  {a.label}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <p className="text-sm font-medium text-ink" id="finder-heat">
-            Heated by <span className="font-normal text-gray-500">(any of these)</span>
-          </p>
-          <div className="flex flex-wrap gap-2" role="group" aria-labelledby="finder-heat">
-            {HEAT_CHOICES.map((h) => (
-              <button
-                key={h.value}
-                type="button"
-                aria-pressed={form.heat.includes(h.value)}
-                onClick={() => set('heat', toggle(form.heat, h.value))}
-                className={chipClass(form.heat.includes(h.value))}
-              >
-                {h.label}
-              </button>
-            ))}
-            <span className="mx-1 w-px bg-gray-200" aria-hidden />
-            <button type="button" aria-pressed={form.garage} onClick={() => set('garage', !form.garage)} className={chipClass(form.garage)}>
-              Garage
-            </button>
-            <button type="button" aria-pressed={form.basement} onClick={() => set('basement', !form.basement)} className={chipClass(form.basement)}>
-              Basement
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div className="space-y-1.5 sm:w-64">
-            <Label htmlFor="finder-sort">Order</Label>
-            <NativeSelect id="finder-sort" value={form.sort} onChange={(e) => set('sort', e.target.value as Form['sort'])}>
-              {SORTS.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
-          <div className="flex gap-2">
+            </div>
             <button
               type="button"
+              disabled={blank}
               onClick={() => {
                 setForm(formOf(BLANK_CRITERIA));
-                setTown('');
+                setTownText('');
+                setProblem(null);
               }}
-              className={pill('outline', 'sm')}
+              className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1.5 text-sm font-medium text-gray-500 hover:text-ink disabled:opacity-0 ${FOCUS}`}
             >
-              Clear
-            </button>
-            <button type="submit" disabled={busy} className={pill('ink', 'sm', 'group')}>
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Search className="h-4 w-4" aria-hidden />}
-              Search
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+              Start over
             </button>
           </div>
-        </div>
-        {problem && (
-          <p role="alert" className="text-sm text-red-700">
-            {problem}
-          </p>
-        )}
-      </form>
+
+          <div className="divide-y divide-gray-100 px-4 sm:px-6">
+            <Row
+              label="Where"
+              id="finder-where"
+              htmlFor="finder-town"
+              hint={
+                <span id="finder-town-hint">
+                  {form.towns.length === 0 ? 'Leave it empty for all of Massachusetts. ' : ''}
+                  Type the start of a town (“newt”, “n and”, “dorch”) and press Enter.
+                </span>
+              }
+            >
+              <TownPicker
+                id="finder-town"
+                towns={form.towns}
+                onChange={(towns) => set('towns', towns)}
+                text={townText}
+                onText={(text) => {
+                  setProblem(null);
+                  setTownText(text);
+                }}
+                prefer={MY_TOWNS}
+                describedBy="finder-town-hint"
+              />
+            </Row>
+
+            {!rent && (
+              <Row label="Kind of home" id="finder-kind" hint={form.types.length === 0 ? 'None picked is all three.' : undefined}>
+                <div role="group" aria-labelledby="finder-kind" className="grid grid-cols-3 gap-2 sm:gap-3">
+                  {SALE_TYPES.map((t) => {
+                    const on = form.types.includes(t.value);
+                    const { icon: Icon, note } = TYPE_TILES[t.value];
+                    return (
+                      <button
+                        key={t.value}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => set('types', toggle(form.types, t.value))}
+                        className={`relative flex flex-col items-center gap-2 rounded-xl border px-2 py-3 text-center transition-colors sm:flex-row sm:gap-3 sm:px-3 sm:text-left ${FOCUS} ${
+                          on ? 'border-ink-deep bg-bone ring-1 ring-ink-deep' : 'border-gray-200 bg-white hover:border-gray-400'
+                        }`}
+                      >
+                        <span
+                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${
+                            on ? 'bg-ink-deep text-white' : 'bg-bone text-ink'
+                          }`}
+                        >
+                          <Icon className="h-5 w-5" aria-hidden />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold leading-tight text-ink">{t.label}</span>
+                          <span className="mt-0.5 hidden text-xs text-gray-500 md:block">{note}</span>
+                        </span>
+                        {on && <Check className="absolute right-2 top-2 h-4 w-4 text-champagne-ink" aria-hidden />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </Row>
+            )}
+
+            {houses && (
+              <Row
+                label="Style"
+                id="finder-style"
+                hint={
+                  form.styles.length === 0 ? (
+                    'Any style. A house listed as two styles (a Colonial that is also an Antique) matches either one.'
+                  ) : (
+                    <span>
+                      {form.styles.length} picked, for the single families.{' '}
+                      <button type="button" onClick={() => set('styles', [])} className="font-medium text-champagne-ink hover:underline">
+                        Any style
+                      </button>
+                    </span>
+                  )
+                }
+              >
+                <div role="group" aria-labelledby="finder-style" className="flex flex-wrap gap-2">
+                  {[...COMMON_STYLES, ...moreShown].map((s) => (
+                    <Chip key={s.label} on={form.styles.includes(s.label)} onClick={() => set('styles', toggle(form.styles, s.label))}>
+                      {s.name}
+                    </Chip>
+                  ))}
+                  <button
+                    type="button"
+                    aria-expanded={moreStyles}
+                    onClick={() => setMoreStyles((v) => !v)}
+                    className={`inline-flex min-h-[2.5rem] items-center gap-1 rounded-full px-3 text-sm font-medium text-champagne-ink hover:underline ${FOCUS}`}
+                  >
+                    {moreStyles ? 'Fewer styles' : `${MORE_STYLES.length - moreShown.length} more styles`}
+                    <ChevronDown className={`h-4 w-4 transition-transform ${moreStyles ? 'rotate-180' : ''}`} aria-hidden />
+                  </button>
+                </div>
+              </Row>
+            )}
+
+            <Row
+              label={rent ? 'Rent a month' : 'Price'}
+              id="finder-price"
+              htmlFor="finder-min"
+              hint={rent ? 'Type 3,500 or 3.5k.' : '850k, 1.2m and 1,200,000 all work.'}
+            >
+              <div className="flex items-center gap-2 sm:max-w-md">
+                <Amount
+                  id="finder-min"
+                  before="$"
+                  inputMode="decimal"
+                  placeholder="No minimum"
+                  aria-label={rent ? 'Lowest rent' : 'Lowest price'}
+                  value={form.minPrice}
+                  onChange={(e) => set('minPrice', e.target.value)}
+                  onBlur={() => settleAmount('minPrice')}
+                />
+                <span className="shrink-0 text-sm text-gray-400">to</span>
+                <Amount
+                  id="finder-max"
+                  before="$"
+                  inputMode="decimal"
+                  placeholder="No maximum"
+                  aria-label={rent ? 'Highest rent' : 'Highest price'}
+                  value={form.maxPrice}
+                  onChange={(e) => set('maxPrice', e.target.value)}
+                  onBlur={() => settleAmount('maxPrice')}
+                />
+              </div>
+            </Row>
+
+            <Row label="Rooms" id="finder-rooms">
+              <div className="flex flex-wrap gap-x-8 gap-y-4">
+                <Field label="Bedrooms" id="finder-beds">
+                  <Segmented value={form.beds} options={BEDS} onChange={(v) => set('beds', v)} labelledBy="finder-beds" />
+                </Field>
+                <Field label="Full bathrooms" id="finder-baths">
+                  <Segmented value={form.baths} options={BATHS} onChange={(v) => set('baths', v)} labelledBy="finder-baths" />
+                </Field>
+              </div>
+            </Row>
+
+            <Row label="Size and age" id="finder-size">
+              <div className="flex flex-wrap gap-x-8 gap-y-4">
+                <Field label="Living area" id="finder-area" htmlFor="finder-minsqft">
+                  <div className="flex items-center gap-2 sm:w-80">
+                    <Amount
+                      id="finder-minsqft"
+                      after="sq ft"
+                      inputMode="numeric"
+                      placeholder="No min"
+                      aria-label="Smallest living area"
+                      value={form.minSqft}
+                      onChange={(e) => set('minSqft', digits(e.target.value, 7))}
+                      onBlur={() => settleSize('minSqft')}
+                    />
+                    <span className="shrink-0 text-sm text-gray-400">to</span>
+                    <Amount
+                      id="finder-maxsqft"
+                      after="sq ft"
+                      inputMode="numeric"
+                      placeholder="No max"
+                      aria-label="Largest living area"
+                      value={form.maxSqft}
+                      onChange={(e) => set('maxSqft', digits(e.target.value, 7))}
+                      onBlur={() => settleSize('maxSqft')}
+                    />
+                  </div>
+                </Field>
+                <Field label="Built in or after" id="finder-built" htmlFor="finder-year">
+                  <div className="w-36">
+                    <Amount
+                      id="finder-year"
+                      inputMode="numeric"
+                      placeholder="Any year"
+                      value={form.minYear}
+                      onChange={(e) => set('minYear', e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    />
+                  </div>
+                </Field>
+              </div>
+            </Row>
+
+            <Row label="Features" id="finder-features">
+              <div className="space-y-4">
+                {!rent && (
+                  <Field label="Air conditioning" id="finder-ac">
+                    <Segmented value={form.ac} options={COOLING} onChange={(v) => set('ac', v)} labelledBy="finder-ac" />
+                  </Field>
+                )}
+                <Field label="Heated by (any of these)" id="finder-heat">
+                  <div role="group" aria-labelledby="finder-heat" className="flex flex-wrap gap-2">
+                    {HEAT_CHOICES.map((h) => (
+                      <Chip key={h.value} on={form.heat.includes(h.value)} onClick={() => set('heat', toggle(form.heat, h.value))}>
+                        {h.label}
+                      </Chip>
+                    ))}
+                  </div>
+                </Field>
+                <Field label="Must have" id="finder-must">
+                  <div role="group" aria-labelledby="finder-must" className="flex flex-wrap gap-2">
+                    <Chip on={form.garage} onClick={() => set('garage', !form.garage)}>
+                      Garage
+                    </Chip>
+                    <Chip on={form.basement} onClick={() => set('basement', !form.basement)}>
+                      Basement
+                    </Chip>
+                  </div>
+                </Field>
+                {rent && <p className="text-xs text-gray-500">MLS PIN records no A/C for rentals, so it is not asked here.</p>}
+              </div>
+            </Row>
+          </div>
+
+          {problem && (
+            <p role="alert" className="mx-4 mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 sm:mx-6">
+              {problem}
+            </p>
+          )}
+
+          <div className="flex flex-col gap-3 rounded-b-2xl border-t border-gray-100 bg-bone/70 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <div className="flex items-center gap-3">
+              <label htmlFor="finder-sort" className="shrink-0 text-sm font-medium text-gray-600">
+                Sort by
+              </label>
+              <NativeSelect
+                id="finder-sort"
+                value={form.sort}
+                onChange={(e) => set('sort', e.target.value as Form['sort'])}
+                wrapperClassName="flex-1 sm:w-56 sm:flex-none"
+                className="h-10 w-full rounded-full border border-gray-300 bg-white pl-4 text-sm font-medium text-ink focus:border-ink-deep focus:outline-none focus:ring-1 focus:ring-ink-deep"
+              >
+                {SORTS.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <button type="submit" disabled={busy} className={pill('ink', 'md', 'group w-full sm:w-auto')}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Search className="h-4 w-4" aria-hidden />}
+              Find homes
+            </button>
+          </div>
+        </form>
+      )}
 
       {asked && (
-        <div className="border-t border-gray-200 p-4 sm:p-6">
-          <p className="numeral text-sm text-gray-700" role="status">
+        // While the first page loads it holds a screen's height: the page would
+        // otherwise be too short to put the finder's top under the navbar.
+        <div className={`border-t border-gray-200 p-4 sm:p-6 ${busy && results.length === 0 ? 'min-h-[80vh]' : ''}`}>
+          <p className="numeral text-base font-semibold text-ink" role="status">
             {busy && results.length === 0
               ? 'Searching…'
               : total === 0 || (results.length === 0 && !busy)
-                ? 'Nothing matches. Try a wider price range or fewer features.'
+                ? 'Nothing matches. Try a wider price range, more towns or fewer features.'
                 : `${total !== null ? `${total.toLocaleString('en-US')} ${total === 1 ? 'home matches' : 'homes match'}` : `${results.length} homes`}${
                     total !== null && total > results.length ? `, ${results.length} shown` : ''
                   }`}
           </p>
-          <p className="numeral mt-0.5 text-xs text-gray-500">
-            {isBlankCriteria(asked) ? 'Every home for sale in Massachusetts.' : criteriaLine(asked)}
-          </p>
+          {!folded && (
+            <p className="numeral mt-0.5 text-xs text-gray-500">
+              Found for: {isBlankCriteria(asked) ? 'every home for sale in Massachusetts' : criteriaLine(asked)}
+            </p>
+          )}
 
           {results.length > 0 && (
             <div className="mt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-6">

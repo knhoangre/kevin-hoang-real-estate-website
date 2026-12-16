@@ -41,7 +41,7 @@ node scripts/market-email-check.ts     # the monthly market email: sign-ups, who
 node scripts/valuation-request-check.ts # the /home-valuation request: what it must carry, its CRM source, escaping
 node scripts/contact-email-check.ts    # the contact forms' email to Kevin: where it came from, its buttons, escaping; --html out.html renders one
 node scripts/showing-reminders-check.ts # the morning showing reminders: which calendar events count, who is emailed, the message
-node scripts/send-listings-check.ts    # Send listings: what the text and email say about a home (in English and Vietnamese), what a paste adds, the search's codes
+node scripts/send-listings-check.ts    # Send listings: what the text and email say about a home (in English and Vietnamese), what a paste adds, the search's codes, styles, amounts and towns
 node scripts/picks-check.ts            # a client's /picks page: each home's lines, the T's lines, what the server lets in and out, the road router and the stored roads
 node scripts/search-filters-check.ts   # /search's buttons: old links, which ones combine, every market status reachable, the index predicates
 node scripts/site-visitors-check.ts    # /admin/visitors' labels and sentences, and who GA4 never counts (localhost, automated browsers, Kevin's devices)
@@ -1513,7 +1513,9 @@ replaces the Greater Boston Real Estate Board's **RH101** paper form.
 - **Every dropdown is [NativeSelect](src/components/ui/native-select.tsx)**, not a
   bare `<select>`: Safari and every iPhone draw the browser's own arrow against
   the right border whatever the padding (Kevin, 2026-10-29). It draws its own
-  chevron 12px in.
+  chevron 12px in, and NOTHING ELSE: the border, height and padding are the
+  caller's `className`. Without one it renders as grey text with no border,
+  which is how Send listings' search shipped until 2026-12-15.
 
 #### Leases are made in Kevin's paperwork app, not here
 
@@ -2475,6 +2477,57 @@ the question; [listingFinderFetch.ts](src/lib/listingFinderFetch.ts) asks it.
   opening a client brings back what Kevin last searched for them.
   `criteriaFrom()` drops anything it does not recognise, so an old search still
   opens.
+- **Towns are Massachusetts towns, as MLS PIN spells them** (Kevin, 2026-12-15:
+  "Newto" or "Quin" should find Newton or Quincy). The old field was a datalist
+  beside an Add button that sent whatever was typed, so "Newto" searched a town
+  that does not exist and found nothing; its list also came from
+  `idx_town_counts`, which is every state's towns. Now:
+  - The list is [maTowns.ts](src/lib/maTowns.ts), 352 names. It is generated
+    by `node scripts/generate-idx-towns.mjs` from MLS PIN's public town table,
+    the same table idx-sync names towns with, so every name is a string
+    `idx_listings.town` holds: Foxboro, Middleboro, Manchester. The script
+    leaves a file alone when nothing in it changed.
+  - [townSearch.ts](src/lib/townSearch.ts) is pure and does the matching: the
+    start of the name ("newto"), the start of each word ("n and" is North
+    Andover), other names (Foxborough, Manchester-by-the-Sea, Boston's
+    neighbourhoods, in `TOWN_ALIASES`), and a near miss only when nothing else
+    matched ("wellsley"). Kevin's 17 towns come first.
+  - [TownPicker](src/components/admin/TownPicker.tsx) puts each town in the
+    field as a chip, and Enter takes the top suggestion. It is not SuggestInput,
+    whose Enter must never take a row nobody highlighted, because that list
+    comes from a server.
+  - Typed text is never searched as it stands. At Search it becomes a town
+    only if it means exactly one (`resolveTown`), or the search is refused with
+    the reason. A saved search is read back the same way: "Newto" is Newton.
+- **Single-family styles are a choice** (Kevin, 2026-12-15). Picking Single
+  family shows them.
+  - `style` is a comma-separated SET, so a home matches when any of its styles
+    is one asked for.
+  - Styles are stored as the codebook's labels and turned into codes per type,
+    like heat, because "A" is Colonial on a house and Detached on a condo.
+  - They narrow the houses only. With condos picked too, every condo still
+    comes, and without Single family they are not asked.
+  - Every active single family had a style on 2026-12-15 (6,393 of 6,393).
+  - `STYLE_CHOICES` lists all 40 of the codebook's styles, which the check
+    asserts. The sixteen most listed are shown first and the rest are behind
+    "more styles".
+- **Amounts are read the way an agent types them** (`parseAmount`): "850k",
+  "1.2m", and for a sale a bare "1.2" is $1.2M and "850" is $850k. The box
+  writes the amount out in full when it is left, so what was understood is on
+  screen before the search runs. A rent is taken as written. Low and high
+  typed the wrong way round are swapped, and switching between For sale and
+  For rent clears the price.
+- **The form is labelled rows, and it folds after a search** (rebuilt
+  2026-12-15, when Kevin found it looked "like a first grader made it").
+  - Its dropdowns had rendered as grey text with no border, because
+    NativeSelect draws only the chevron and the finder passed it no classes.
+  - Counts and A/C are buttons in a track. The answer that asks nothing
+    ("Any") sits on a white thumb, and a narrowing one is ink.
+  - A search folds the form to one line, with "Change the search" to open it
+    again, and brings the finder's top under the navbar. While the first page
+    loads, the results area keeps a screen's height. Without that, the page is
+    too short to scroll there, and Chrome's scroll anchoring then leaves the
+    reader at the footer as the results grow in above it.
 - **The search comes straight back to the finder as its `criteria` prop.** The
   finder records what it just sent (`seen`) before calling `onSearched`. Without
   that, the echo looked like a different client's search arriving and wiped the

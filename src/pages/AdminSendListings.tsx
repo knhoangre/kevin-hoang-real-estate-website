@@ -640,7 +640,7 @@ export default function AdminSendListings() {
             <p className="numeral text-sm text-gray-600">
               {!isBlankCriteria(criteria)
                 ? `Their last search: ${criteriaLine(criteria)}.`
-                : 'Type of home, towns, price, bedrooms, size, A/C, heating, garage: every match on a map, to add from.'}
+                : 'Towns, kind of home and style, price, bedrooms, size, A/C, heating, garage: every match on a map, to add from.'}
             </p>
           )}
           {finderOpen && (
