@@ -11,6 +11,7 @@ import {
   Home,
   KeyRound,
   LayoutDashboard,
+  Megaphone,
   Users,
   Briefcase,
   Hammer,
@@ -125,6 +126,14 @@ export const ADMIN_LINKS: ToolLink[] = [
     match: '/admin/visitors',
     icon: BarChart3,
     blurb: 'Who visited the site, where they came from and what they read, not counting you.',
+    group: 'clients',
+  },
+  {
+    to: '/admin/google-posts',
+    label: 'Google posts',
+    match: '/admin/google-posts',
+    icon: Megaphone,
+    blurb: 'Your blog posts, shared to your Google Business Profile one a day at 9 AM.',
     group: 'clients',
   },
   {

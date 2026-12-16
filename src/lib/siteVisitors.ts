@@ -170,6 +170,15 @@ const SEARCH_ENGINES: Record<string, string> = {
   baidu: 'Baidu search',
 };
 
+/**
+ * The `utm_source` on links the site sends out itself. GA4 reports the tag as
+ * the source, and a raw "google-business" in the list would read as a site
+ * nobody has heard of.
+ */
+const OUR_LINKS: Record<string, string> = {
+  'google-business': 'Your Google Business posts',
+};
+
 /** Sites worth a proper name. Matched on the host or its registrable suffix. */
 const SITE_NAMES: [string, string][] = [
   ['facebook.com', 'Facebook'],
@@ -215,6 +224,7 @@ export const sourceLabel = (channel: string, source: string): SourceLabel => {
   for (const [needle, label] of OWN_SOURCES) {
     if (matches(host, needle)) return { label, own: true };
   }
+  if (OUR_LINKS[host]) return { label: OUR_LINKS[host], own: false };
   if (SEARCH_ENGINES[host]) return { label: SEARCH_ENGINES[host], own: false };
 
   const kind = classifyHost(host);

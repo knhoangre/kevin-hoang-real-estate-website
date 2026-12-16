@@ -1,6 +1,8 @@
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { blogFeed } from "./src/data/blogFeed.ts";
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
@@ -56,6 +58,15 @@ export default defineConfig(({ mode }) => {
           // Skip the catch-all and any still-unresolved dynamic segment.
           return !abs.includes(':') && !abs.includes('*');
         }),
+      // The blog as a list, at /data/blog-posts.json, for the edge function
+      // that shares one post a day to the Google Business Profile. Generated,
+      // not committed: it is the blog, so it can never disagree with it. See
+      // src/data/blogFeed.ts.
+      onFinished: () => {
+        const dir = path.resolve(__dirname, 'dist/data');
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(path.join(dir, 'blog-posts.json'), `${JSON.stringify(blogFeed())}\n`);
+      },
     },
     // Vite automatically exposes VITE_ prefixed variables from .env to import.meta.env
     // The loadEnv above ensures they're loaded, and Vite handles the rest

@@ -45,8 +45,9 @@ node scripts/send-listings-check.ts    # Send listings: what the text and email 
 node scripts/picks-check.ts            # a client's /picks page: each home's lines, the T's lines, what the server lets in and out, the road router and the stored roads
 node scripts/search-filters-check.ts   # /search's buttons: old links, which ones combine, every market status reachable, the index predicates
 node scripts/site-visitors-check.ts    # /admin/visitors' labels and sentences, and who GA4 never counts (localhost, automated browsers, Kevin's devices)
+node scripts/google-posts-check.ts     # the blog on the Google Business Profile: which post is next, every real post's words against Google's rules, the photo, Google's refusals in words
 node scripts/zh-check.mjs              # the BUILT Chinese pages (after npm run build): language tags, Maggie's name, number and address, both brokerages, nothing saying Kevin speaks Chinese
-sh supabase/tests/run.sh          # the IDX comp migrations, the saved-homes RLS, saved investment analyses, the people on a showing tour and on a sent message, a sent message's page for the client and the routes kept for it, the Google allowance counter, the marketing documents, the showing reminders, the market email's subscribers AND who can read the CRM (needs Docker)
+sh supabase/tests/run.sh          # the IDX comp migrations, the saved-homes RLS, saved investment analyses, the people on a showing tour and on a sent message, a sent message's page for the client and the routes kept for it, the Google allowance counter, the marketing documents, the showing reminders, the market email's subscribers, the Google Business posts' two claims AND who can read the CRM (needs Docker)
 sh cockroach/tests/run.sh         # the sold database: its writer and its read endpoint (needs Docker)
 ```
 
@@ -2150,6 +2151,65 @@ scripts/site-visitors-check.ts` runs both the labels and the boot script above.
 - `HIDDEN_PREFIXES` / `LEAD_EVENTS` in the function mirror `HIDDEN_PAGES` /
   `ACTIONS` in siteVisitors.ts. Add an event to `EVENTS` in analytics.ts and it
   goes in both.
+
+### Google Business posts (`/admin/google-posts`)
+
+Kevin asked on 2026-12-16 for whatever is in the blog to go onto his Google
+Business Profile one day at a time, and chose: **newest first** (a post
+published later jumps the line), **each post once**, never repeated, and
+**automatically at 9 AM Boston time**, with a page to skip one or post one now.
+[_shared/googleBusinessPosts.ts](supabase/functions/_shared/googleBusinessPosts.ts)
+is pure and decides everything; the `google-business-posts` function signs in,
+posts and records; `node scripts/google-posts-check.ts` runs every real post
+through it.
+
+- **Google's approval comes first, and it is not ours to give.** The Business
+  Profile APIs need the profile verified for 60+ days and an application on
+  Google's GBP API form ("Application for Basic API Access", with the Cloud
+  project number). Until Google says yes the project's quota is 0 and every call
+  is a 429, which reads as "waiting" and emails nobody. Google gives no time for
+  the review and can refuse. **So the page works without it**: the next post's
+  card offers Copy text, Copy link, Photo, Your profile, and "I posted it", which
+  records it `by hand` and moves the line on.
+- **The build publishes the blog as a list**, `dist/data/blog-posts.json`, from
+  `ssgOptions.onFinished` in vite.config.ts through
+  [blogFeed.ts](src/data/blogFeed.ts). The function reads it from the live site,
+  as `market-email` reads market-latest.json: an edge function cannot import the
+  bundle. It is generated, not committed, so it cannot disagree with the blog.
+  `vite.config.ts` importing `blogData.ts` works because that file has no
+  imports and passes `tsc --strict` (tsconfig.node.json is strict).
+- **Signing in is OAuth as Kevin, not a service account**: the Business Profile
+  APIs do not take one, so `googleAuth.ts` is no use here. `GBP_CLIENT_ID`,
+  `GBP_CLIENT_SECRET` and `GBP_REFRESH_TOKEN` are function secrets, the refresh
+  token made once in Google's OAuth Playground (the steps are on the page). The
+  OAuth app must be **In production**, or the token dies after seven days. Without
+  all three, every action answers `configured: false`.
+- **The profile is found every time, never stored**: the accounts and locations
+  the sign-in manages, then `GBP_LOCATION` if set, else the only one, else the one
+  titled exactly `SITE.name`. Two candidates and no rule is an error, not a guess.
+- **Two keys make the promises.** `gbp_posts.slug` is the primary key, so a post
+  goes once whatever is pressed at once; `gbp_post_runs.day` is the primary key,
+  so the morning claims its day before posting and the second cron run (13:00 and
+  14:00 UTC, one of which is 9 AM) has nothing to do. Both tables are the
+  function's alone: RLS on, no policy, nothing granted to a browser. A post
+  already out today (Post now, by hand) means the morning posts nothing.
+- **What a post says**: title, excerpt, "Kevin Hoang · LPT Realty" (254 CMR 3.09
+  covers a profile post like any ad), and a Learn more button to the post with
+  `utm_source=google-business`, which /admin/visitors names "Your Google
+  Business posts". **No phone, email, handle or web address in the text**: Google
+  removes posts with contact details, so `contactProblem()` refuses one before it
+  is sent, and the check proves none of the 127 excerpts trips it.
+- **The photo is the post's own Unsplash picture as a 1200x900 JPEG**, its query
+  rebuilt (`fm=jpg`, no `auto=format`, which would hand Google WebP). A post
+  Google refuses with its photo is tried once without.
+- **Failures**: a refused post (400) is set aside with Google's words and the next
+  is tried the same morning; a connection problem leaves the post where it was,
+  so it is next again tomorrow. Kevin is emailed only when he has to act (a sign-in
+  revoked, an API switched off, a refusal), never for waiting or a bad moment at
+  Google. A post can be accepted as PROCESSING and turned down later; `list`
+  re-reads recent ones that are not LIVE.
+- **Never repost on a schedule.** Kevin chose each post once; when the line is
+  empty the page says so and the morning posts nothing until a new post is published.
 
 ### Send listings (`/admin/send-listings`)
 

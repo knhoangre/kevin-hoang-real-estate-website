@@ -452,6 +452,12 @@ export const routes: RouteRecord[] = [
         'src/pages/AdminVisitors.tsx'
       ),
       privatePage(
+        'admin/google-posts',
+        'Google Business Posts',
+        () => import('./pages/AdminGooglePosts'),
+        'src/pages/AdminGooglePosts.tsx'
+      ),
+      privatePage(
         'admin/lockboxes',
         'Lockboxes',
         () => import('./pages/Lockboxes'),

@@ -151,6 +151,11 @@ is(classifyReferrer('https://www.google.co.uk/', 'kevinhoang.co'), 'search_googl
 
 is(sourceLabel('Organic Search', 'google').label, 'Google search', 'GA4 calls Google "google"');
 is(sourceLabel('Direct', '(direct)').label, DIRECT_LABEL, 'direct reads as typed or a link from a message');
+is(
+  sourceLabel('(other)', 'google-business'),
+  { label: 'Your Google Business posts', own: false },
+  'a visit from a blog post on the Business Profile is named, and is a visitor, not Kevin'
+);
 is(sourceLabel('Referral', 'chatgpt.com').label, 'ChatGPT', 'ChatGPT by its host');
 is(sourceLabel('Referral', 'gemini.google.com').label, 'Google Gemini', 'Gemini is not Google search');
 is(sourceLabel('Referral', 'm.facebook.com').label, 'Facebook', 'the mobile Facebook host is Facebook');

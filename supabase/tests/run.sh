@@ -212,6 +212,17 @@ done
 echo
 run_tests "$TESTS/market_email_test.sql"
 
+# Blog posts to the Google Business Profile: each post once, each morning once.
+# Applied twice, like the reminders, for the schedule.
+echo
+for pass in 1 2; do
+  echo "Applying 20261216100000_google_business_posts (pass $pass)"
+  psql_file "$REPO/supabase/migrations/20261216100000_google_business_posts.sql" -q 2>&1 \
+    | grep -v 'NOTICE.*skipping' || true
+done
+echo
+run_tests "$TESTS/google_business_posts_test.sql"
+
 # Which form an application link asks for, over the stand-in rental tables
 # from 02_crm_bootstrap.sql.
 echo
